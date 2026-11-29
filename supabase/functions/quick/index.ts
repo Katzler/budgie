@@ -23,7 +23,8 @@ Deno.serve(
     if (!saved) throw new HttpError(401, "Okänd token");
 
     const state = await loadState(db);
-    const buckets = state.buckets.filter((b: any) => !b.archived);
+    // Skuldhinkar tar inte emot köp.
+    const buckets = state.buckets.filter((b: any) => !b.archived && b.kind !== "debt");
     // Den andras privata hink går inte att välja och visas inte.
     const mine = buckets.filter((b: any) => visibleTo(b, saved.user_id));
 

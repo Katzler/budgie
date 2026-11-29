@@ -191,6 +191,7 @@ main {
 .tile-sub.week.over, .tile-sub.week.over b { color: var(--low); }
 .tile.neg .tile-amount, .tile.neg .tile-sub, .tile.neg .tile-sub b { color: var(--neg); }
 .tile.low .tile-amount { color: var(--low); }
+.tile.debt.owing .tile-amount, .hero.owing .huge { color: var(--low); }
 .cols-3 .tile { min-height: 90px; padding: 8px 9px 10px; }
 .cols-3 .tile-head { flex-direction: column; align-items: flex-start; gap: 4px; }
 .cols-3 .tile-name { max-width: 100%; font-size: 13px; }
