@@ -198,6 +198,8 @@ export function activeTransactions(transactions, connections = []) {
  *
  * Skuldhinkar har inga pengar. Deras `debt` är summan av lånen − återbetalningarna,
  * alltså flyttar med debt_bucket satt. Flytten i sig räknas som vanligt.
+ * Ett köp i en skuldhink betalas med de gemensamma pengarna: det dras från
+ * Att fördela och räknas som ett lån (en återbetalning från butiken minskar skulden).
  */
 export function computeBudget({ settings, buckets, allocations, transfers, transactions, today }) {
   const startDay = settings.period_start_day;
@@ -261,7 +263,6 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
     if (d) {
       if (t.debt_kind === "loan") d.borrowed += t.amount;
       else d.repaid += t.amount;
-      d.debt = d.borrowed - d.repaid;
     }
   }
 
@@ -277,6 +278,11 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
       uncategorizedCount += 1;
       continue;
     }
+    if (s.bucket.kind === "debt") {
+      attFordela += t.amount;
+      s.borrowed -= t.amount;
+      continue;
+    }
     s.spent += t.amount;
     if (t.date >= period.start) s.spentPeriod += t.amount;
     if (t.date >= week.start) s.spentWeek += t.amount;
@@ -284,6 +290,7 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
 
   let bucketSum = 0;
   for (const s of byId.values()) {
+    s.debt = s.borrowed - s.repaid;
     s.balance = s.allocated + s.transferIn - s.transferOut + s.spent;
     // Det som fanns att använda den här perioden = saldot + det som redan gjorts av med.
     s.periodTotal = s.balance - s.spentPeriod;
