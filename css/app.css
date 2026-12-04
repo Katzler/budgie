@@ -369,7 +369,6 @@ body.busy .btn { opacity: 0.6; pointer-events: none; }
 .meter span { display: block; height: 100%; min-width: 0; background: var(--accent); }
 .hero .meter { height: 12px; margin: 6px 8px 0; }
 .bible-strip { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
-.bible-strip .btn { gap: 8px; margin-top: 10px; }
 .bible-link { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: inherit; font-size: 14px; }
 .bible-link b { font-variant-numeric: tabular-nums; }
 .bible-link .muted { font-variant-numeric: tabular-nums; }

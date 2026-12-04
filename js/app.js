@@ -18,7 +18,7 @@ import {
 import { matchRule, suggestPattern, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { px, spriteFor, PIXEL_EMOJIS } from "./pixel.js";
 import { addDays, dayLocked, questStatus } from "./quests.js";
-import { BOOKS, TESTAMENTS, bibleProgress, bookById, chapterLabel, chapterList, nextChapter } from "./bible.js";
+import { BOOKS, TESTAMENTS, bibleProgress, bookById, chapterList, nextChapter } from "./bible.js";
 
 const app = document.getElementById("app");
 const S = { store: null, session: null, db: null, me: null, hidden: new Set(), budget: null, handlers: {} };
@@ -820,13 +820,10 @@ const meter = (read, total) => `<div class="meter"><span style="width:${(read / 
 const fmtInt = (n) => n.toLocaleString("sv-SE");
 const nextLabel = (c) => `${bookById(c.book).name}${bookById(c.book).chapters > 1 ? ` ${c.chapter}` : ""}`;
 
-/** Bibelraden i bibel-questet: nästa kapitel och hur mycket som är läst. */
+/** Bibelraden i bibel-questet: hur mycket som är läst, och länken till Bibeln. */
 function bibleStrip() {
-  const reads = myBibleReads();
-  const p = bibleProgress(reads);
-  const next = nextChapter(reads);
+  const p = bibleProgress(myBibleReads());
   return `<div class="bible-strip">
-    ${next ? `<button class="btn full" data-act="bibleNext">${icon("check", 2)}Läste ${esc(chapterLabel(next.book, next.chapter))}</button>` : ""}
     <a class="bible-link" href="#/bibeln">
       ${px("book", 2, "px art")}
       <span class="grow"><b>${fmtInt(p.read)}</b> av ${fmtInt(p.total)} kapitel${meter(p.read, p.total)}</span>
@@ -1020,7 +1017,6 @@ function viewQuests() {
         const after = questState(q);
         if (after.amount > before) toast(`🎉 ${after.length} dagar i rad! Ta dina ${formatKr(after.amount, { decimals: "never" })}.`);
       }),
-    bibleNext: bibleNextHandler,
     claim: (el) =>
       run(async () => {
         const q = S.db.quests.find((x) => x.id === el.dataset.id);
