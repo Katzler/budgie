@@ -363,3 +363,32 @@ body.busy .btn { opacity: 0.6; pointer-events: none; }
 .day-toggle.done .box { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .day-toggle:disabled { cursor: default; opacity: 0.75; }
 .btn:disabled { background: var(--bar-bg); color: var(--muted); box-shadow: none; cursor: default; transform: none; filter: none; }
+
+/* Bibeln */
+.meter { height: 8px; margin-top: 6px; background: var(--bar-bg); clip-path: var(--notch-sm); }
+.meter span { display: block; height: 100%; min-width: 0; background: var(--accent); }
+.hero .meter { height: 12px; margin: 6px 8px 0; }
+.bible-strip { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+.bible-strip .btn { gap: 8px; margin-top: 10px; }
+.bible-link { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: inherit; font-size: 14px; }
+.bible-link b { font-variant-numeric: tabular-nums; }
+.bible-link .muted { font-variant-numeric: tabular-nums; }
+.bible-link > .px:last-child { color: var(--muted); }
+.bible-next { font-size: 20px; font-weight: 700; margin-top: 2px; }
+.card .btn.primary .px { margin-right: 8px; }
+.book-row { min-height: 56px; }
+.book-row .row-amount { font-size: 14px; color: var(--muted); min-width: 52px; }
+.book-row.done .row-amount, .book-row.done > .px:last-child { color: var(--pos); }
+.chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.chapter {
+  height: 44px; border: 0; padding: 0; font: inherit; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--text); cursor: pointer; clip-path: var(--notch-sm);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.chapter:active { transform: translateY(1px); }
+.chapter.done { background: var(--accent); color: var(--on-accent); }
+.chapter.today { box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.22); }
+body.busy .chapter { pointer-events: none; }
+.book-nav { justify-content: space-between; }
+.book-nav .btn { flex: 0 1 auto; gap: 6px; }
+.book-nav span { flex: 0 0 0; }

@@ -4,8 +4,11 @@ import { config } from "./config.js";
 import { demoSeed } from "./demo-data.js";
 import { computeBudget, todayInSweden } from "../supabase/functions/_shared/budget.js";
 import { addDays, dayLocked, planClaim } from "./quests.js";
+import { bookById } from "./bible.js";
 
-const TABLES = ["members", "settings", "buckets", "allocations", "transfers", "transactions", "rules", "bank_connections", "quick_tokens", "quests", "quest_checks", "quest_claims"];
+const TABLES = ["members", "settings", "buckets", "allocations", "transfers", "transactions", "rules", "bank_connections", "quick_tokens", "quests", "quest_checks", "quest_claims", "bible_reads"];
+/** Tabeller från nya migrationer. Saknas de har migrationen inte körts än, och appen fungerar ändå. */
+const OPTIONAL = new Set(["bible_reads"]);
 
 export async function createStore() {
   const demo = !config.SUPABASE_URL || new URLSearchParams(location.search).has("demo");
@@ -31,7 +34,12 @@ async function createSupabaseStore() {
     for (let from = 0; ; from += 1000) {
       let q = sb.from(table).select("*").range(from, from + 999);
       if (table === "transactions") q = q.order("date", { ascending: false }).order("created_at", { ascending: false });
-      const page = check(await q);
+      const result = await q;
+      if (result.error && OPTIONAL.has(table)) {
+        console.warn(`Tabellen ${table} saknas, kör migrationerna`, result.error);
+        return [];
+      }
+      const page = check(result);
       rows.push(...page);
       if (page.length < 1000) return rows;
     }
@@ -106,7 +114,7 @@ async function createSupabaseStore() {
 
 // --- Demoläge ---------------------------------------------------------------
 
-const DEMO_KEY = "budgie-demo-v7";
+const DEMO_KEY = "budgie-demo-v8";
 
 function createDemoStore() {
   let db;
@@ -142,7 +150,7 @@ function createDemoStore() {
       location.reload();
     },
     async loadAll() {
-      return structuredClone(db);
+      return structuredClone({ ...Object.fromEntries(TABLES.map((t) => [t, []])), ...db });
     },
     subscribe() {},
     async insert(table, rows) {
@@ -175,10 +183,31 @@ function createDemoStore() {
       if (table === "transfers") db.quest_claims = db.quest_claims.filter((c) => !gone.some((t) => t.id === c.transfer_id));
       save();
     },
-    /** Samma regler som funktionerna i 005_quests.sql. */
+    /** Samma regler som funktionerna i 005_quests.sql och 008_bible.sql. */
     async rpc(name, args) {
       const today = todayInSweden();
       const me = db.members[0].user_id;
+      if (name === "set_bible_read") {
+        db.bible_reads ??= [];
+        const book = bookById(args.p_book);
+        if (!book) throw new Error("Boken finns inte");
+        if (args.p_chapters.some((c) => !(c >= 1 && c <= book.chapters))) throw new Error("Kapitlet finns inte");
+        const mine = (r) => r.owner_id === me && r.book === book.id && args.p_chapters.includes(r.chapter);
+        if (!args.p_done) db.bible_reads = db.bible_reads.filter((r) => !mine(r));
+        else {
+          const have = new Set(db.bible_reads.filter(mine).map((r) => r.chapter));
+          for (const c of args.p_chapters.filter((c) => !have.has(c))) {
+            db.bible_reads.push({ owner_id: me, book: book.id, chapter: c, read_on: args.p_earlier ? null : today, created_at: new Date().toISOString() });
+          }
+        }
+        if (args.p_done && !args.p_earlier) {
+          for (const q of db.quests.filter((x) => x.owner_id === me && x.bible && x.kind === "streak" && !x.archived)) {
+            if (!db.quest_checks.some((c) => c.quest_id === q.id && c.day === today)) db.quest_checks.push({ quest_id: q.id, day: today, created_at: new Date().toISOString() });
+          }
+        }
+        save();
+        return null;
+      }
       const q = db.quests.find((x) => x.id === args.p_quest && !x.archived);
       if (!q) throw new Error("Questet finns inte");
       if (q.owner_id !== me) throw new Error("Det är inte ditt quest");

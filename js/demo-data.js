@@ -106,11 +106,19 @@ export function demoSeed() {
   rules.push({ id: id("r"), pattern: "brf eskilstunan", kind: "expense", bucket_id: B["Räkningar"] });
 
   const quests = members.flatMap((m, i) => [
-    { id: id("q"), owner_id: m.user_id, title: "Läst Bibeln", icon: "📖", description: null, kind: "streak", reward_amount: 12500, every_days: 7, sort_order: 0, archived: false },
+    { id: id("q"), owner_id: m.user_id, title: "Läst Bibeln", icon: "📖", description: null, bible: true, kind: "streak", reward_amount: 12500, every_days: 7, sort_order: 0, archived: false },
     { id: id("q"), owner_id: m.user_id, title: "10 000 steg", icon: "👟", description: "Snitt på minst 10 000 steg de senaste 7 dagarna i Hälsa.", kind: "cooldown", reward_amount: 10000, every_days: 7, sort_order: 1, archived: false },
   ]);
   const checkDays = (quest, ...ago) => ago.map((n) => ({ quest_id: quest.id, day: daysAgo(n), created_at: `${daysAgo(n)}T20:00:00.000Z` }));
   const quest_checks = [...checkDays(quests[0], 1, 2, 3, 4, 5), ...checkDays(quests[2], 0, 1, 2)];
+  // Jack har läst 1 Mosebok och början av 2 Mosebok, ett kapitel om dagen den senaste tiden.
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const bible_reads = [
+    ...range(1, 50).map((c) => ({ owner_id: "u-jack", book: 1, chapter: c, read_on: null, created_at: `${daysAgo(30)}T20:00:00.000Z` })),
+    ...range(1, 19).map((c) => ({ owner_id: "u-jack", book: 2, chapter: c, read_on: null, created_at: `${daysAgo(30)}T20:00:00.000Z` })),
+    ...range(20, 24).map((c, i) => ({ owner_id: "u-jack", book: 2, chapter: c, read_on: daysAgo(5 - i), created_at: `${daysAgo(5 - i)}T20:00:00.000Z` })),
+    ...range(1, 4).map((c) => ({ owner_id: "u-jack", book: 40, chapter: c, read_on: null, created_at: `${daysAgo(60)}T20:00:00.000Z` })),
+  ];
   const quest_claims = [{ id: id("c"), quest_id: quests[3].id, owner_id: "u-partner", day: daysAgo(3), run_start: null, milestone: null, amount: 10000, transfer_id: null, created_at: `${daysAgo(3)}T19:00:00.000Z` }];
 
   return {
@@ -130,5 +138,6 @@ export function demoSeed() {
     quests,
     quest_checks,
     quest_claims,
+    bible_reads,
   };
 }

@@ -18,6 +18,7 @@ import {
 import { matchRule, suggestPattern, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { px, spriteFor, PIXEL_EMOJIS } from "./pixel.js";
 import { addDays, dayLocked, questStatus } from "./quests.js";
+import { BOOKS, TESTAMENTS, bibleProgress, bookById, chapterLabel, chapterList, nextChapter } from "./bible.js";
 
 const app = document.getElementById("app");
 const S = { store: null, session: null, db: null, me: null, hidden: new Set(), budget: null, handlers: {} };
@@ -96,11 +97,13 @@ const memberName = (id) => S.db.members.find((m) => m.user_id === id)?.name ?? "
 const inBudget = (t) => !S.db.settings.start_date || t.date >= S.db.settings.start_date;
 const questsOf = (userId) => S.db.quests.filter((q) => q.owner_id === userId && !q.archived).sort((a, b) => a.sort_order - b.sort_order);
 const questState = (q) => questStatus(q, S.db.quest_checks, S.db.quest_claims, today());
+const myBibleReads = () => S.db.bible_reads.filter((r) => r.owner_id === S.me.user_id);
 
 // --- Data ---------------------------------------------------------------------
 
 async function reload() {
   S.db = await S.store.loadAll();
+  S.db.bible_reads ??= [];
   S.db.transactions = activeTransactions(S.db.transactions, S.db.bank_connections);
   S.db.transactions.sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || "").localeCompare(a.created_at || ""));
   S.me = S.db.members.find((m) => m.user_id === S.session.user.id) ?? null;
@@ -162,7 +165,7 @@ function bucketIcon(emoji, scale = 2) {
 function page({ title, back, action = "", body, tabs = true }) {
   const hash = location.hash.split("?")[0] || "#/";
   const tab = (href, name, label, badge = 0) => {
-    const active = href === "#/" ? hash === "#/" || hash === "" : hash.startsWith(href);
+    const active = href === "#/" ? hash === "#/" || hash === "" : hash.startsWith(href) || (href === "#/quests" && hash.startsWith("#/bibeln"));
     return `<a href="${href}" class="tab${active ? " active" : ""}" aria-label="${label}">${icon(name)}<span>${label}</span>${badge ? `<b class="badge">${badge}</b>` : ""}</a>`;
   };
   const count = S.budget?.uncategorizedCount ?? 0;
@@ -805,9 +808,184 @@ function questCard(q) {
     </div>
     ${status ? `<p class="muted small quest-note">${status}</p>` : ""}
     <div class="day-toggles">${dayBtn(yesterday, "Igår", s.checkedYesterday)}${dayBtn(t, "Idag", s.checkedToday)}</div>
+    ${q.bible ? bibleStrip() : ""}
     ${s.amount ? `<button class="btn primary full" data-act="claim" data-id="${q.id}">Ta ${krR(s.amount)}</button>` : ""}
   </div>`;
 }
+
+// --- Bibeln -------------------------------------------------------------------
+
+const pct = (read, total) => Math.floor((read / total) * 100);
+const meter = (read, total) => `<div class="meter"><span style="width:${(read / total) * 100}%"></span></div>`;
+const fmtInt = (n) => n.toLocaleString("sv-SE");
+const nextLabel = (c) => `${bookById(c.book).name}${bookById(c.book).chapters > 1 ? ` ${c.chapter}` : ""}`;
+
+/** Bibelraden i bibel-questet: nästa kapitel och hur mycket som är läst. */
+function bibleStrip() {
+  const reads = myBibleReads();
+  const p = bibleProgress(reads);
+  const next = nextChapter(reads);
+  return `<div class="bible-strip">
+    ${next ? `<button class="btn full" data-act="bibleNext">${icon("check", 2)}Läste ${esc(chapterLabel(next.book, next.chapter))}</button>` : ""}
+    <a class="bible-link" href="#/bibeln">
+      ${px("book", 2, "px art")}
+      <span class="grow"><b>${fmtInt(p.read)}</b> av ${fmtInt(p.total)} kapitel${meter(p.read, p.total)}</span>
+      <span class="muted">${pct(p.read, p.total)} %</span>${icon("next", 2)}
+    </a>
+  </div>`;
+}
+
+/** Bockar i eller ur kapitel. Läst idag bockar också i dagens dag i bibel-questet. */
+async function setBibleRead(book, chapters, done, { earlier = false } = {}) {
+  if (!chapters.length) return;
+  const quest = questsOf(S.me.user_id).find((q) => q.bible && q.kind === "streak");
+  const before = quest ? questState(quest).amount : 0;
+  await S.store.rpc("set_bible_read", { p_book: book, p_chapters: chapters, p_done: done, p_earlier: earlier });
+  await refresh();
+  const after = quest && questState(quest);
+  const label = chapterList(chapters.map((chapter) => ({ book, chapter })));
+  if (after && after.amount > before) toast(`🎉 ${after.length} dagar i rad! Ta dina ${formatKr(after.amount, { decimals: "never" })}.`);
+  else if (done) toast(earlier ? `${label} bockat som läst tidigare` : `📖 ${label} läst`);
+}
+
+const bibleNextHandler = () =>
+  run(async () => {
+    const next = nextChapter(myBibleReads());
+    if (next) await setBibleRead(next.book, [next.chapter], true);
+  });
+
+function viewBible() {
+  const reads = myBibleReads();
+  const p = bibleProgress(reads);
+  const next = nextChapter(reads);
+  const todays = reads.filter((r) => r.read_on === today());
+  const bookRow = (b) => {
+    const read = p.book(b.id).size;
+    const done = read === b.chapters;
+    return `<a class="row book-row${done ? " done" : ""}" href="#/bibeln/${b.id}">
+      <div class="row-main"><div class="row-title">${esc(b.name)}</div>${meter(read, b.chapters)}</div>
+      <div class="row-amount">${read}/${b.chapters}</div>${icon(done ? "check" : "next", 2)}
+    </a>`;
+  };
+  page({
+    title: `${px("book", 2, "px art")}Bibeln`,
+    back: "#/quests",
+    body: `
+      <div class="card hero">
+        <div class="label">Läst av hela Bibeln</div>
+        <div class="huge">${pct(p.read, p.total)} %</div>
+        ${meter(p.read, p.total)}
+        <div class="stats">
+          <div>${fmtInt(p.read)}<span>av ${fmtInt(p.total)} kapitel</span></div>
+          ${p.testaments.map((t) => `<div>${fmtInt(t.read)}/${fmtInt(t.total)}<span>${t.id === "ot" ? "GT" : "NT"}</span></div>`).join("")}
+        </div>
+      </div>
+      <div class="card">
+        ${
+          next
+            ? `<div class="row-sub">Nästa kapitel</div>
+               <div class="bible-next">${esc(nextLabel(next))}</div>
+               <button class="btn primary full" data-act="bibleNext">${icon("check", 2)}Läst idag</button>`
+            : `<div class="bible-next">Du har läst hela Bibeln! 🎉</div>`
+        }
+        ${todays.length ? `<p class="muted small quest-note">Idag: ${esc(chapterList(todays))}</p>` : ""}
+      </div>
+      ${TESTAMENTS.map(
+        (t) => `<h2 class="section">${t.name} <span class="muted">${fmtInt(p.testaments.find((x) => x.id === t.id).read)}/${fmtInt(t.total)}</span></h2>
+        <div class="card list">${BOOKS.filter((b) => b.testament === t.id).map(bookRow).join("")}</div>`,
+      ).join("")}
+      <p class="muted small center">Kapitelindelningen följer Bibel 2000.</p>`,
+  });
+  S.handlers = { bibleNext: bibleNextHandler };
+}
+
+function viewBibleBook(id) {
+  const book = bookById(Number(id));
+  if (!book) return (location.hash = "#/bibeln");
+  const reads = new Map(myBibleReads().filter((r) => r.book === book.id).map((r) => [r.chapter, r]));
+  const chapters = Array.from({ length: book.chapters }, (_, i) => i + 1);
+  const unread = chapters.filter((c) => !reads.has(c));
+  const prev = bookById(book.id - 1);
+  const nextBook = bookById(book.id + 1);
+  page({
+    title: esc(book.name),
+    back: "#/bibeln",
+    body: `
+      <p class="period muted">${reads.size} av ${book.chapters} kapitel läst${reads.size === book.chapters ? " ✓" : ""}</p>
+      <div class="card">
+        <div class="chapters">
+          ${chapters
+            .map((c) => {
+              const r = reads.get(c);
+              const cls = r ? (r.read_on === today() ? " done today" : " done") : "";
+              const title = r ? (r.read_on ? `Läst ${relDate(r.read_on).toLowerCase()}` : "Läst tidigare") : "Inte läst";
+              return `<button type="button" class="chapter${cls}" data-act="chapter" data-ch="${c}" aria-pressed="${!!r}" title="${title}">${c}</button>`;
+            })
+            .join("")}
+        </div>
+      </div>
+      <p class="muted small quest-note">Tryck på ett kapitel du har läst idag. Håll inne ett kapitel för att bocka i allt fram till det som läst tidigare.</p>
+      <div class="btn-row">
+        ${unread.length ? `<button class="btn" data-act="allEarlier">Hela boken läst tidigare</button>` : ""}
+        ${reads.size ? `<button class="btn danger" data-act="clearBook">Bocka ur alla</button>` : ""}
+      </div>
+      <div class="btn-row book-nav">
+        ${prev ? `<a class="btn" href="#/bibeln/${prev.id}">${icon("back", 2)}${esc(prev.short)}</a>` : "<span></span>"}
+        ${nextBook ? `<a class="btn" href="#/bibeln/${nextBook.id}">${esc(nextBook.short)}${icon("next", 2)}</a>` : "<span></span>"}
+      </div>`,
+  });
+  S.handlers = {
+    chapter: (el) => {
+      if (chapterPress?.fired) return (chapterPress = null);
+      const c = Number(el.dataset.ch);
+      run(() => setBibleRead(book.id, [c], !reads.has(c)));
+    },
+    allEarlier: () => run(() => setBibleRead(book.id, unread, true, { earlier: true })),
+    clearBook: () => {
+      if (!confirm(`Bocka ur alla kapitel i ${book.name}?`)) return;
+      run(() => setBibleRead(book.id, [...reads.keys()], false));
+    },
+  };
+}
+
+// Håll inne ett kapitel: bocka i allt fram till det som läst tidigare.
+let chapterPress = null; // { x, y, timer, fired }
+app.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".chapter");
+  clearTimeout(chapterPress?.timer);
+  chapterPress = null;
+  if (!el || currentView !== viewBibleBook || e.button > 0) return;
+  const press = {
+    x: e.clientX,
+    y: e.clientY,
+    fired: false,
+    timer: setTimeout(() => {
+      press.fired = true;
+      navigator.vibrate?.(15);
+      const book = Number(location.hash.split("/")[2]);
+      const upTo = Number(el.dataset.ch);
+      const have = new Set(myBibleReads().filter((r) => r.book === book).map((r) => r.chapter));
+      const chapters = Array.from({ length: upTo }, (_, i) => i + 1).filter((c) => !have.has(c));
+      run(() => setBibleRead(book, chapters, true, { earlier: true }));
+    }, LONG_PRESS_MS),
+  };
+  chapterPress = press;
+});
+document.addEventListener("pointermove", (e) => {
+  if (chapterPress && !chapterPress.fired && Math.hypot(e.clientX - chapterPress.x, e.clientY - chapterPress.y) > 10) {
+    clearTimeout(chapterPress.timer);
+    chapterPress = null;
+  }
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  document.addEventListener(type, () => {
+    if (chapterPress && !chapterPress.fired) {
+      clearTimeout(chapterPress.timer);
+      chapterPress = null;
+    }
+  });
+}
+app.addEventListener("contextmenu", (e) => e.target.closest(".chapter") && e.preventDefault());
 
 function viewQuests() {
   const start = S.budget.period.start;
@@ -843,6 +1021,7 @@ function viewQuests() {
         const after = questState(q);
         if (after.amount > before) toast(`🎉 ${after.length} dagar i rad! Ta dina ${formatKr(after.amount, { decimals: "never" })}.`);
       }),
+    bibleNext: bibleNextHandler,
     claim: (el) =>
       run(async () => {
         const q = S.db.quests.find((x) => x.id === el.dataset.id);
@@ -1312,6 +1491,8 @@ const routes = [
   [/^#\/flytta$/, viewTransfer],
   [/^#\/skuld\/([^/]+)\/(lana|betala)$/, viewDebtMove],
   [/^#\/quests$/, viewQuests],
+  [/^#\/bibeln$/, viewBible],
+  [/^#\/bibeln\/(\d+)$/, viewBibleBook],
   [/^#\/installningar$/, viewSettings],
   [/^#\/installningar\/hink\/([^/]+)$/, viewBucketEdit],
   [/^#\/installningar\/regler$/, viewRules],
@@ -1319,7 +1500,7 @@ const routes = [
   [/^#\/installningar\/genvag$/, viewShortcut],
   [/^#\/kom-igang$/, viewSetup],
 ];
-const LIVE_VIEWS = [viewHome, viewTransactions, viewBucket, viewQuests];
+const LIVE_VIEWS = [viewHome, viewTransactions, viewBucket, viewQuests, viewBible, viewBibleBook];
 let currentView = null;
 /** Listan man senast tittade på, dit köpvyn går tillbaka. */
 let listHash = "#/";

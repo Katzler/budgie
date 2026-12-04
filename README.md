@@ -9,6 +9,7 @@ En hinkbudget för er två. Lönen kommer in på ett gemensamt Swedbank-konto oc
 - **Överskott rullar vidare** och överdrag dras av nästa månad. Budgetmånaden börjar på lönedagen (den 25:e).
 - **Apple Pay-genväg (valfri)** som ger besked direkt när ni betalar med telefonen.
 - **Quests**: uppdrag som ger pengar till den egna hinken, t.ex. att läsa varje dag eller gå 10 000 steg.
+- **Bibelläsning**: bocka i vilka kapitel i Bibeln du har läst och se hur långt du har kommit.
 
 Allt ryms i gratisnivåerna hos GitHub, Supabase och Enable Banking.
 
@@ -139,6 +140,8 @@ Lön och flyttar till och från sparkonton är *inkomster*: de påverkar Att fö
 
 **Quests:** varje person har egna uppdrag under fliken Quests. *Streak*-quests bockas i varje dag (bara idag eller igår går att bocka i), och var 7:e dag i rad ger en belöning. En missad dag nollställer sviten. *Cooldown*-quests gäller på hedersord och kan tas en gång per 7 dagar. Pengarna flyttas från hinken i `settings.quest_bucket_id` till ägarens privata hink. Det sker i databasfunktionen `claim_quest`, som kontrollerar ägare, svit, väntetid och saldo, så att ingen kan ta pengar till någon annans hink eller ta samma belöning två gånger. Var och en ser bara sina egna quests. Quests läggs till med SQL i tabellen `quests` (se [005_quests.sql](supabase/migrations/005_quests.sql)).
 
+**Bibelläsning:** ett quest med `bible = true` (migrationen markerar quests med 📖 eller "bibel" i namnet) får en rad med knappen *Läste …* för nästa kapitel och en länk till sidan Bibeln. Där finns framsteget för hela Bibeln och varje bok, och i en bok bockar man i kapitlen. Ett tryck på ett kapitel betyder läst idag och bockar också i dagens dag i questet. Håller man inne ett kapitel bockas allt fram till det i som läst tidigare, utan att påverka sviten. Kapitelindelningen följer Bibel 2000. Ändringarna sker i databasfunktionen `set_bible_read` (se [008_bible.sql](supabase/migrations/008_bible.sql)).
+
 **Avstängda konton:** rader från ett bankkonto som är avstängt under Inställningar → Bankkoppling räknas inte med och visas inte. Slås kontot på igen kommer de tillbaka.
 
 ## Filer
@@ -148,6 +151,7 @@ index.html, css/, js/              Webbappen (ren HTML/JS, inget byggsteg)
   js/app.js                        Vyer och router
   js/store.js                      Datalager: Supabase eller demoläge
   js/quests.js                     Svitar och väntetid för Quests
+  js/bible.js                      Bibelns böcker och kapitel, framsteg och nästa kapitel
 supabase/functions/_shared/        Kod som delas mellan app och server
   budget.js                        Lönemånad, saldon, fördelning, belopp
   categorize.js                    Regler och matchning

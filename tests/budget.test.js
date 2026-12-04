@@ -12,6 +12,7 @@ import {
 } from "../supabase/functions/_shared/budget.js";
 import { classify, matchRule, suggestPattern, findMatchForBooked, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { runsOf, streakStatus, cooldownStatus, planClaim, dayLocked } from "../js/quests.js";
+import { BOOKS, TOTAL_CHAPTERS, TESTAMENTS, bibleProgress, chapterList, nextChapter } from "../js/bible.js";
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -510,4 +511,37 @@ test("stegen kan tas igen sju dagar efter förra gången", () => {
     error = e.message;
   }
   eq(error, "Nya pengar kan tas om 1 dag");
+});
+
+// --- Bibeln --------------------------------------------------------------
+
+const read = (book, chapter, created_at = "2026-11-01T20:00:00Z") => ({ book, chapter, created_at });
+
+test("Bibeln har 66 böcker och 1 189 kapitel", () => {
+  eq(BOOKS.length, 66);
+  eq(TOTAL_CHAPTERS, 1189);
+  eq(TESTAMENTS.map((t) => t.total), [929, 260]);
+});
+
+test("framsteg räknar varje kapitel en gång", () => {
+  const p = bibleProgress([read(1, 1), read(1, 2), read(1, 2), read(40, 1)]);
+  eq([p.read, p.testaments.map((t) => t.read), p.book(1).size], [3, [2, 1], 2]);
+});
+
+test("nästa kapitel är det efter det senast ibockade", () => {
+  eq(nextChapter([]), { book: 1, chapter: 1 });
+  eq(nextChapter([read(1, 1), read(2, 24, "2026-11-10T20:00:00Z"), read(1, 2)]), { book: 2, chapter: 25 });
+});
+
+test("nästa kapitel hoppar över lästa och går vidare till nästa bok", () => {
+  eq(nextChapter([read(1, 50, "2026-11-10T20:00:00Z"), read(2, 1)]), { book: 2, chapter: 2 });
+});
+
+test("efter Uppenbarelseboken börjar det om på det första olästa", () => {
+  eq(nextChapter([read(1, 1), read(66, 22, "2026-11-10T20:00:00Z")]), { book: 1, chapter: 2 });
+});
+
+test("kapitel i följd skrivs ihop", () => {
+  eq(chapterList([read(2, 25), read(2, 24), read(1, 3), read(2, 26), read(57, 1)]), "1 Mos 3, 2 Mos 24–26, Filem");
+  eq(chapterList([read(2, 26), read(2, 27), read(2, 31), read(2, 32)]), "2 Mos 26–27, 31–32");
 });
