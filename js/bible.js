@@ -2,6 +2,9 @@
 // (Joel har 4 kapitel och Malaki 3). Samma antal kapitel finns i 008_bible.sql,
 // som kontrollerar det som sparas.
 
+/** Korta namn till rutnätet med böcker, i samma ordning som BOOKS. */
+const ABBR = `1Mo 2Mo 3Mo 4Mo 5Mo Jos Dom Rut 1Sa 2Sa 1Kn 2Kn 1Kr 2Kr Esr Neh Est Job Ps Ord Pre Höv Jes Jer Kla Hes Dan Hos Joe Am Ob Jon Mik Nah Hab Sef Hag Sak Mal Mat Mar Luk Joh Apg Rom 1Ko 2Ko Gal Ef Fil Kol 1Th 2Th 1Ti 2Ti Tit Flm Heb Jak 1Pe 2Pe 1Jo 2Jo 3Jo Jud Upp`.split(" ");
+
 export const BOOKS = [
   ["1 Mosebok", "1 Mos", 50],
   ["2 Mosebok", "2 Mos", 40],
@@ -69,7 +72,7 @@ export const BOOKS = [
   ["3 Johannesbrevet", "3 Joh", 1],
   ["Judasbrevet", "Jud", 1],
   ["Uppenbarelseboken", "Upp", 22],
-].map(([name, short, chapters], i) => ({ id: i + 1, name, short, chapters, testament: i < 39 ? "ot" : "nt" }));
+].map(([name, short, chapters], i) => ({ id: i + 1, name, short, abbr: ABBR[i], chapters, testament: i < 39 ? "ot" : "nt" }));
 
 export const bookById = (id) => BOOKS[id - 1];
 export const TOTAL_CHAPTERS = BOOKS.reduce((a, b) => a + b.chapters, 0);

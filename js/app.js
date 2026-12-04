@@ -859,12 +859,11 @@ function viewBible() {
   const p = bibleProgress(reads);
   const next = nextChapter(reads);
   const todays = reads.filter((r) => r.read_on === today());
-  const bookRow = (b) => {
+  const bookTile = (b) => {
     const read = p.book(b.id).size;
-    const done = read === b.chapters;
-    return `<a class="row book-row${done ? " done" : ""}" href="#/bibeln/${b.id}">
-      <div class="row-main"><div class="row-title">${esc(b.name)}</div>${meter(read, b.chapters)}</div>
-      <div class="row-amount">${read}/${b.chapters}</div>${icon(done ? "check" : "next", 2)}
+    const cls = read === b.chapters ? " done" : read ? " started" : "";
+    return `<a class="book-tile${cls}" href="#/bibeln/${b.id}" aria-label="${esc(b.name)}, ${read} av ${b.chapters} kapitel läst" title="${esc(b.name)}">
+      <span>${esc(b.abbr)}</span>${read && read < b.chapters ? `<i style="width:${(read / b.chapters) * 100}%"></i>` : ""}
     </a>`;
   };
   page({
@@ -892,7 +891,7 @@ function viewBible() {
       </div>
       ${TESTAMENTS.map(
         (t) => `<h2 class="section">${t.name} <span class="muted">${fmtInt(p.testaments.find((x) => x.id === t.id).read)}/${fmtInt(t.total)}</span></h2>
-        <div class="card list">${BOOKS.filter((b) => b.testament === t.id).map(bookRow).join("")}</div>`,
+        <div class="card"><div class="book-grid">${BOOKS.filter((b) => b.testament === t.id).map(bookTile).join("")}</div></div>`,
       ).join("")}
       <p class="muted small center">Kapitelindelningen följer Bibel 2000.</p>`,
   });
