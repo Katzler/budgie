@@ -34,8 +34,6 @@ export function demoSeed() {
     ["Jacks pengar", "🧢", "personal", "u-jack", 150000],
     ["Partners pengar", "👜", "personal", "u-partner", 150000],
     ["Quests", "🏆", "personal", "u-jack", 200000],
-    ["Skuld", "🧾", "debt", "u-jack", 0],
-    ["Skuld", "🧾", "debt", "u-partner", 0],
   ];
   const buckets = bucketDefs.map(([name, icon, kind, owner_id, monthly_amount], i) => ({
     id: id("b"),
@@ -126,10 +124,7 @@ export function demoSeed() {
     settings: { id: 1, period_start_day: startDay, start_date: previousStart, start_balance: 1250000, quest_bucket_id: B["Quests"] },
     buckets,
     allocations,
-    transfers: [
-      { id: id("f"), from_bucket: B["Lyx"], to_bucket: B["Livsmedel"], amount: 50000, note: "Middagsbjudning", created_by: "u-jack", created_at: `${previousStart}T18:00:00.000Z` },
-      { id: id("f"), from_bucket: B["Oregelbundet"], to_bucket: B["Jacks pengar"], amount: 80000, note: "Nya hörlurar", created_by: "u-jack", created_at: `${daysAgo(4)}T12:00:00.000Z`, debt_bucket: buckets.find((b) => b.kind === "debt" && b.owner_id === "u-jack").id, debt_kind: "loan" },
-    ],
+    transfers: [{ id: id("f"), from_bucket: B["Lyx"], to_bucket: B["Livsmedel"], amount: 50000, note: "Middagsbjudning", created_by: "u-jack", created_at: `${previousStart}T18:00:00.000Z` }],
     transactions,
     rules,
     bank_connections: [],

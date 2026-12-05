@@ -80,18 +80,15 @@ export function weekFor(dateStr, period) {
   return { start, end, days: daysFrom(start, end), daysLeft: daysFrom(start, period.end) };
 }
 
-/** Privata hinkar och skuldhinkar hör till en person. Båda ligger under Egna. */
-export const isOwn = (bucket) => bucket.kind === "personal" || bucket.kind === "debt";
-
-/** Aktiva hinkar i prioritetsordning, samma som på startsidan: gemensamma först, sedan egna. */
+/** Aktiva hinkar i prioritetsordning, samma som på startsidan: gemensamma först, sedan privata. */
 export function priorityOrder(buckets) {
   const list = buckets.filter((b) => !b.archived).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, "sv"));
-  return [...list.filter((b) => !isOwn(b)), ...list.filter(isOwn)];
+  return [...list.filter((b) => b.kind !== "personal"), ...list.filter((b) => b.kind === "personal")];
 }
 
-/** Egna hinkar syns bara för sin ägare. Gemensamma hinkar och egna utan ägare syns för alla. */
+/** Privata hinkar syns bara för sin ägare. Gemensamma hinkar och privata utan ägare syns för alla. */
 export function visibleTo(bucket, userId) {
-  return !isOwn(bucket) || !bucket.owner_id || bucket.owner_id === userId;
+  return bucket.kind !== "personal" || !bucket.owner_id || bucket.owner_id === userId;
 }
 
 /**
@@ -126,7 +123,7 @@ export function autoAllocate(state) {
   let left = budget.attFordela;
   if (left <= 0) return out;
 
-  const order = priorityOrder(state.buckets).filter((b) => b.kind !== "debt");
+  const order = priorityOrder(state.buckets);
   const added = new Map();
   const addedTo = (id) => (added.get(`${id}|base`) ?? 0) + (added.get(`${id}|overflow`) ?? 0);
   const room = (b) => (b.cap_amount == null ? Infinity : Math.max(0, b.cap_amount - budget.buckets.get(b.id).balance - addedTo(b.id)));
@@ -195,11 +192,6 @@ export function activeTransactions(transactions, connections = []) {
  *  - "income": lön, överföringar till/från sparkonto m.m. Påverkar Att fördela.
  *
  * Flyttar där from_bucket eller to_bucket är null går till/från Att fördela.
- *
- * Skuldhinkar har inga pengar. Deras `debt` är summan av lånen − återbetalningarna,
- * alltså flyttar med debt_bucket satt. Flytten i sig räknas som vanligt.
- * Ett köp i en skuldhink betalas med de gemensamma pengarna: det dras från
- * Att fördela och räknas som ett lån (en återbetalning från butiken minskar skulden).
  */
 export function computeBudget({ settings, buckets, allocations, transfers, transactions, today }) {
   const startDay = settings.period_start_day;
@@ -224,9 +216,6 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
       periodTotal: 0,
       ratio: 0,
       weekLeft: 0,
-      debt: 0,
-      borrowed: 0,
-      repaid: 0,
     });
   }
 
@@ -259,11 +248,6 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
         if (day >= period.start) to.transferPeriod += t.amount;
       }
     } else attFordela += t.amount;
-    const d = t.debt_bucket ? byId.get(t.debt_bucket) : null;
-    if (d) {
-      if (t.debt_kind === "loan") d.borrowed += t.amount;
-      else d.repaid += t.amount;
-    }
   }
 
   for (const t of transactions) {
@@ -278,11 +262,6 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
       uncategorizedCount += 1;
       continue;
     }
-    if (s.bucket.kind === "debt") {
-      attFordela += t.amount;
-      s.borrowed -= t.amount;
-      continue;
-    }
     s.spent += t.amount;
     if (t.date >= period.start) s.spentPeriod += t.amount;
     if (t.date >= week.start) s.spentWeek += t.amount;
@@ -290,7 +269,6 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
 
   let bucketSum = 0;
   for (const s of byId.values()) {
-    s.debt = s.borrowed - s.repaid;
     s.balance = s.allocated + s.transferIn - s.transferOut + s.spent;
     // Det som fanns att använda den här perioden = saldot + det som redan gjorts av med.
     s.periodTotal = s.balance - s.spentPeriod;

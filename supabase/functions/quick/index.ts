@@ -23,7 +23,6 @@ Deno.serve(
     if (!saved) throw new HttpError(401, "Okänd token");
 
     const state = await loadState(db);
-    // Ett köp i en skuldhink betalas med Att fördela och läggs på skulden.
     const buckets = state.buckets.filter((b: any) => !b.archived);
     // Den andras privata hink går inte att välja och visas inte.
     const mine = buckets.filter((b: any) => visibleTo(b, saved.user_id));
@@ -45,11 +44,10 @@ Deno.serve(
     const budget = computeBudget(state);
     const bucket = cls.bucket_id ? buckets.find((b: any) => b.id === cls.bucket_id) : null;
     const shown = bucket && visibleTo(bucket, saved.user_id);
-    const debt = bucket?.kind === "debt";
-    const remaining = shown ? budget.buckets.get(bucket.id)?.[debt ? "debt" : "balance"] ?? 0 : null;
+    const remaining = shown ? budget.buckets.get(bucket.id)?.balance ?? 0 : null;
     const kr = (ore: number) => formatKr(ore, { decimals: "never" });
     const text = shown
-      ? `${bucket.icon} ${bucket.name}: ${kr(remaining!)} ${debt ? "att betala tillbaka" : "kvar"}`
+      ? `${bucket.icon} ${bucket.name}: ${kr(remaining!)} kvar`
       : bucket
         ? `✓ ${formatKr(amount)} sorterat`
         : cls.kind === "income"

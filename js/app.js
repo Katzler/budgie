@@ -5,7 +5,6 @@ import {
   autoAllocate,
   computeBudget,
   HOLD_DAYS,
-  isOwn,
   mergeAllocations,
   priorityOrder,
   todayInSweden,
@@ -84,9 +83,6 @@ const activeBuckets = () =>
   S.db.buckets.filter((b) => !b.archived).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, "sv"));
 /** Hinkarna jag ser: allt utom den andras privata hink. Den finns kvar i budgeten men syns inte. */
 const myBuckets = () => activeBuckets().filter((b) => visibleTo(b, S.me.user_id));
-/** Hinkarna med pengar i, alltså allt utom skuldhinkarna. */
-const moneyBuckets = () => myBuckets().filter((b) => b.kind !== "debt");
-const isDebt = (id) => bucketById(id)?.kind === "debt";
 const hiddenBucket = (id) => !!id && S.hidden.has(id);
 const seenTx = (t) => !hiddenBucket(t.bucket_id);
 const seenTransfer = (t) => !hiddenBucket(t.from_bucket) && !hiddenBucket(t.to_bucket);
@@ -214,16 +210,13 @@ function txRow(t, { showBucket = true } = {}) {
   </a>`;
 }
 
-function bucketOptions(selected, { includeAttFordela = false, includeIncome = false, includeDebt = false } = {}) {
+function bucketOptions(selected, { includeAttFordela = false, includeIncome = false } = {}) {
   const B = S.budget.buckets;
   return [
     includeAttFordela ? `<option value="" ${selected === "" ? "selected" : ""}>💰 Att fördela (${krR(S.budget.attFordela)})</option>` : "",
     includeIncome ? `<option value="income" ${selected === "income" ? "selected" : ""}>💰 Inkomst / Att fördela</option>` : "",
-    ...(includeDebt ? myBuckets() : moneyBuckets()).map(
-      (b) =>
-        `<option value="${b.id}" ${selected === b.id ? "selected" : ""}>${esc(b.icon)} ${esc(b.name)} (${
-          b.kind === "debt" ? `skyldig ${krR(B.get(b.id)?.debt ?? 0)}` : krR(B.get(b.id)?.balance ?? 0)
-        })</option>`,
+    ...myBuckets().map(
+      (b) => `<option value="${b.id}" ${selected === b.id ? "selected" : ""}>${esc(b.icon)} ${esc(b.name)} (${krR(B.get(b.id)?.balance ?? 0)})</option>`,
     ),
   ].join("");
 }
@@ -327,7 +320,7 @@ function viewHome() {
       }
       ${B.uncategorizedCount ? `<a class="card notice" href="#/transaktioner">${px("inbox", 2)}<span class="grow">${B.uncategorizedCount} köp att sortera (${krR(B.uncategorized)})</span>${icon("next", 2)}</a>` : ""}
       ${group("spending", "Löpande", buckets.filter((b) => b.kind === "spending"), 2)}
-      ${group("personal", "Egna", buckets.filter(isOwn), 2)}
+      ${group("personal", "Egna", buckets.filter((b) => b.kind === "personal"), 2)}
       ${group("savings", "Sparande och räkningar", buckets.filter((b) => b.kind === "savings"), 3)}
       <p class="footer-note muted small">
         ${
@@ -360,13 +353,6 @@ function viewHome() {
 
 function bucketTile(b) {
   const s = S.budget.buckets.get(b.id);
-  if (b.kind === "debt") {
-    return `<a class="tile debt${s.debt > 0 ? " owing" : ""}" href="#/hink/${b.id}" data-id="${b.id}" draggable="false" aria-label="${esc(b.name)}, ${krR(s.debt)} att betala tillbaka">
-    <span class="tile-head"><span class="tile-icon">${bucketIcon(b.icon)}</span><span class="tile-name">${esc(b.name)}</span></span>
-    <span class="tile-amount">${krR(s.debt)}</span>
-    <span class="tile-sub">${s.debt > 0 ? "att betala tillbaka" : "Ingen skuld"}</span>
-  </a>`;
-  }
   const savings = b.kind === "savings";
   const spending = b.kind === "spending";
   const sub =
@@ -452,8 +438,8 @@ function viewTransactions() {
         } catch {}
         await S.store.update("transactions", { id: t.id }, patch);
         let extra = 0;
-        // Ingen regel för egna hinkar: den andras köp i samma butik skulle annars försvinna in i min hink.
-        const personal = !income && isOwn(bucketById(patch.bucket_id));
+        // Ingen regel för privata hinkar: den andras köp i samma butik skulle annars försvinna in i min hink.
+        const personal = !income && bucketById(patch.bucket_id).kind === "personal";
         const pattern = personal ? "" : suggestPattern(t.description);
         if (rememberOn && pattern) extra = await saveRuleAndApply({ pattern, ...patch }, t.id);
         const name = income ? "Att fördela" : bucketById(patch.bucket_id).name;
@@ -466,7 +452,6 @@ function viewTransactions() {
 function viewBucket(id) {
   const b = bucketById(id);
   if (!b || hiddenBucket(id)) return viewHome();
-  if (b.kind === "debt") return viewDebt(b);
   const s = S.budget.buckets.get(id);
   const sd = S.db.settings.period_start_day;
   const txs = S.db.transactions.filter((t) => t.bucket_id === id && t.kind === "expense" && inBudget(t));
@@ -582,19 +567,17 @@ function viewTx(id) {
 
 function viewTransfer() {
   const q = query();
-  const from = q.has("from") ? q.get("from") : moneyBuckets()[0]?.id ?? "";
-  const to = q.has("to") ? q.get("to") : q.has("from") && q.get("from") === "" ? moneyBuckets()[0]?.id ?? "" : "";
+  const from = q.has("from") ? q.get("from") : myBuckets()[0]?.id ?? "";
+  const to = q.has("to") ? q.get("to") : q.has("from") && q.get("from") === "" ? myBuckets()[0]?.id ?? "" : "";
   const recent = S.db.transfers.filter(seenTransfer).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 15);
   const name = (id) => (id ? bucketById(id)?.name ?? "?" : "Att fördela");
-  // En återbetalning går till Att fördela men visas som en flytt till skuldhinken.
-  const toName = (t) => name(t.debt_kind === "repay" && !t.to_bucket ? t.debt_bucket : t.to_bucket);
   page({
     title: "Flytta pengar",
     back: q.get("from") ? `#/hink/${q.get("from")}` : q.get("to") ? `#/hink/${q.get("to")}` : "#/",
     body: `
       <form class="card form" data-submit="transfer">
         <label>Från<select name="from">${bucketOptions(from, { includeAttFordela: true })}</select></label>
-        <label>Till<select name="to">${bucketOptions(to, { includeAttFordela: true, includeDebt: true })}</select></label>
+        <label>Till<select name="to">${bucketOptions(to, { includeAttFordela: true })}</select></label>
         <label>Belopp (kr)<input name="amount" inputmode="decimal" placeholder="0" required></label>
         <label>Anteckning<input name="note" placeholder="Valfritt"></label>
         <button class="btn primary" type="submit">Flytta</button>
@@ -603,7 +586,7 @@ function viewTransfer() {
         recent.length
           ? `<h2 class="section">Senaste flyttarna</h2><div class="card list">${recent
               .map(
-                (t) => `<div class="row"><div class="row-main"><div class="row-title">${esc(name(t.from_bucket))} → ${esc(toName(t))}</div>
+                (t) => `<div class="row"><div class="row-main"><div class="row-title">${esc(name(t.from_bucket))} → ${esc(name(t.to_bucket))}</div>
                   <div class="row-sub">${relDate(t.created_at.slice(0, 10))}${t.created_by ? ` · ${esc(memberName(t.created_by))}` : ""}${t.note ? ` · ${esc(t.note)}` : ""}</div></div>
                   <div class="row-amount">${kr(t.amount)}</div>
                   <button class="icon-btn small" data-act="undo" data-id="${t.id}" aria-label="Ångra flytt">${icon("close", 2)}</button></div>`,
@@ -620,20 +603,7 @@ function viewTransfer() {
         const toId = f.get("to") || null;
         if (!amount) throw new Error("Ange ett belopp");
         if (fromId === toId) throw new Error("Välj två olika hinkar");
-        const note = f.get("note").trim() || null;
-        if (isDebt(toId)) {
-          // Pengar till skulden betalar tillbaka: de går till Att fördela och skulden minskar.
-          const debt = S.budget.buckets.get(toId).debt;
-          if (!fromId) throw new Error("Välj en hink att betala tillbaka från");
-          if (!debt) throw new Error("Det finns ingen skuld att betala tillbaka");
-          if (amount > debt) throw new Error(`Skulden är bara ${formatKr(debt)}`);
-          await S.store.insert("transfers", [
-            { from_bucket: fromId, to_bucket: null, amount, note: note || "Återbetalning", created_by: S.me.user_id, debt_bucket: toId, debt_kind: "repay" },
-          ]);
-          toast(`${formatKr(amount)} tillbakabetalt`);
-          return reloadAndGo(`#/hink/${toId}`);
-        }
-        await S.store.insert("transfers", [{ from_bucket: fromId, to_bucket: toId, amount, note, created_by: S.me.user_id }]);
+        await S.store.insert("transfers", [{ from_bucket: fromId, to_bucket: toId, amount, note: f.get("note").trim() || null, created_by: S.me.user_id }]);
         toast(`${formatKr(amount)} flyttat`);
         await reloadAndGo(toId ? `#/hink/${toId}` : "#/");
       }),
@@ -642,129 +612,6 @@ function viewTransfer() {
         if (!confirm("Ångra flytten?")) return;
         await S.store.remove("transfers", { id: el.dataset.id });
         await refresh();
-      }),
-  };
-}
-
-// --- Skuld -------------------------------------------------------------------
-
-/** Gemensamma pengar man kan låna från eller betala tillbaka till: Att fördela och de gemensamma hinkarna. */
-function commonOptions() {
-  const B = S.budget.buckets;
-  return [
-    `<option value="" selected>💰 Att fördela (${krR(S.budget.attFordela)})</option>`,
-    ...moneyBuckets()
-      .filter((b) => !isOwn(b))
-      .map((b) => `<option value="${b.id}">${esc(b.icon)} ${esc(b.name)} (${krR(B.get(b.id)?.balance ?? 0)})</option>`),
-  ].join("");
-}
-
-/** Skuldhinkens ägares privata hinkar, dit lånet går och varifrån det betalas tillbaka. Quests-hinken räknas inte. */
-const debtorBuckets = (debt) =>
-  moneyBuckets().filter((b) => b.kind === "personal" && b.owner_id === (debt.owner_id ?? S.me.user_id) && b.id !== S.db.settings.quest_bucket_id);
-
-function viewDebt(b) {
-  const s = S.budget.buckets.get(b.id);
-  const name = (id) => (id ? bucketById(id)?.name ?? "?" : "Att fördela");
-  const moves = S.db.transfers.filter((t) => t.debt_bucket === b.id).map((t) => ({ t, day: t.created_at.slice(0, 10), at: t.created_at }));
-  const buys = S.db.transactions.filter((t) => t.bucket_id === b.id && t.kind === "expense" && inBudget(t)).map((t) => ({ tx: t, day: t.date, at: t.date }));
-  const items = [...moves, ...buys].sort((x, y) => y.at.localeCompare(x.at));
-  page({
-    title: `${bucketIcon(b.icon)}${esc(b.name)}`,
-    back: "#/",
-    body: `
-      <div class="card hero ${s.debt > 0 ? "owing" : ""}">
-        <div class="label">Att betala tillbaka</div>
-        <div class="huge">${krR(s.debt)}</div>
-        <div class="stats">
-          <div><span>Lånat</span>${krR(s.borrowed)}</div>
-          <div><span>Betalat tillbaka</span>${krR(s.repaid)}</div>
-        </div>
-      </div>
-      <div class="btn-row">
-        <a class="btn" href="#/skuld/${b.id}/lana">Låna</a>
-        ${s.debt > 0 ? `<a class="btn" href="#/skuld/${b.id}/betala">Betala tillbaka</a>` : ""}
-        <a class="btn" href="#/installningar/hink/${b.id}">Ändra</a>
-      </div>
-      <p class="muted small">Ett lån flyttar pengar från Att fördela eller en gemensam hink till din egen hink. Ett köp som läggs i ${esc(b.name)} betalas med Att fördela och blir också ett lån. När du betalar tillbaka, eller flyttar pengar hit, går pengarna till Att fördela och skulden minskar.</p>
-      ${
-        items.length
-          ? `<h2 class="section">Lån och återbetalningar</h2><div class="card list">${items
-              .map(({ t, tx, day }) => {
-                if (tx) {
-                  return `<a class="row tx" href="#/tx/${tx.id}"><div class="row-main"><div class="row-title">${esc(tx.description)}</div>
-                    <div class="row-sub">${relDate(day)} · köp med Att fördela${tx.note ? ` · ${esc(tx.note)}` : ""}</div></div>
-                    <div class="row-amount ${tx.amount > 0 ? "pos" : ""}">${kr(-tx.amount, { sign: true })}</div></a>`;
-                }
-                const loan = t.debt_kind === "loan";
-                return `<div class="row"><div class="row-main"><div class="row-title">${loan ? "Lån från" : "Tillbaka till"} ${esc(name(loan ? t.from_bucket : t.to_bucket))}</div>
-                  <div class="row-sub">${relDate(day)} · ${loan ? "till" : "från"} ${esc(name(loan ? t.to_bucket : t.from_bucket))}${t.note && t.note !== "Lån" && t.note !== "Återbetalning" ? ` · ${esc(t.note)}` : ""}</div></div>
-                  <div class="row-amount ${loan ? "" : "pos"}">${kr(loan ? t.amount : -t.amount, { sign: true })}</div>
-                  <button class="icon-btn small" data-act="undo" data-id="${t.id}" aria-label="Ångra">${icon("close", 2)}</button></div>`;
-              })
-              .join("")}</div>`
-          : `<div class="empty">${bucketIcon(b.icon, 4)}<p>Inga lån än.</p></div>`
-      }`,
-  });
-  S.handlers = {
-    undo: (el) =>
-      run(async () => {
-        if (!confirm("Ångra? Pengarna flyttas tillbaka och skulden ändras.")) return;
-        await S.store.remove("transfers", { id: el.dataset.id });
-        await refresh();
-      }),
-  };
-}
-
-function viewDebtMove(id, mode) {
-  const b = bucketById(id);
-  if (!b || b.kind !== "debt" || hiddenBucket(id)) return viewHome();
-  const s = S.budget.buckets.get(id);
-  const loan = mode === "lana";
-  const title = loan ? "Låna" : "Betala tillbaka";
-  const own = debtorBuckets(b);
-  if (!own.length) {
-    page({ title, back: `#/hink/${id}`, body: `<div class="card"><p>Det behövs en privat hink att ta pengarna till och från.</p></div>` });
-    S.handlers = {};
-    return;
-  }
-  const B = S.budget.buckets;
-  const ownSelect = `<select name="own">${own.map((x) => `<option value="${x.id}">${esc(x.icon)} ${esc(x.name)} (${krR(B.get(x.id)?.balance ?? 0)})</option>`).join("")}</select>`;
-  const commonSelect = `<select name="common">${commonOptions()}</select>`;
-  page({
-    title,
-    back: `#/hink/${id}`,
-    body: `
-      <form class="card form" data-submit="move">
-        <label>Från${loan ? commonSelect : ownSelect}</label>
-        <label>Till${loan ? ownSelect : commonSelect}</label>
-        <label>Belopp (kr)<input name="amount" inputmode="decimal" ${loan ? 'placeholder="0" required' : `value="${s.debt / 100}"`}></label>
-        <label>Anteckning<input name="note" placeholder="Valfritt"></label>
-        <button class="btn primary" type="submit">${title}</button>
-      </form>
-      <p class="muted small">${loan ? (s.debt > 0 ? `Du är redan skyldig ${krR(s.debt)}. Lånet läggs till.` : "Lånet läggs på din skuld.") : `Du är skyldig ${krR(s.debt)}.`}</p>`,
-  });
-  S.handlers = {
-    move: (f) =>
-      run(async () => {
-        const amount = Math.abs(parseAmountToOre(f.get("amount")));
-        if (!amount) throw new Error("Ange ett belopp");
-        if (!loan && amount > s.debt) throw new Error(`Du är bara skyldig ${formatKr(s.debt)}`);
-        const ownId = f.get("own");
-        const commonId = f.get("common") || null;
-        await S.store.insert("transfers", [
-          {
-            from_bucket: loan ? commonId : ownId,
-            to_bucket: loan ? ownId : commonId,
-            amount,
-            note: f.get("note").trim() || (loan ? "Lån" : "Återbetalning"),
-            created_by: S.me.user_id,
-            debt_bucket: id,
-            debt_kind: loan ? "loan" : "repay",
-          },
-        ]);
-        toast(loan ? `${formatKr(amount)} lånat` : `${formatKr(amount)} tillbakabetalt`);
-        await reloadAndGo(`#/hink/${id}`);
       }),
   };
 }
@@ -1118,9 +965,8 @@ function viewBucketEdit(id) {
           <option value="spending" ${b.kind === "spending" ? "selected" : ""}>Löpande – t.ex. Livsmedel</option>
           <option value="savings" ${b.kind === "savings" ? "selected" : ""}>Sparande och räkningar – t.ex. Resa, Räkningar</option>
           <option value="personal" ${b.kind === "personal" ? "selected" : ""}>Privat – egna pengar</option>
-          <option value="debt" ${b.kind === "debt" ? "selected" : ""}>Skuld – lån från de gemensamma pengarna</option>
         </select></label>
-        <label>Ägare (för privata hinkar och skulder)<select name="owner">
+        <label>Ägare (för privata hinkar)<select name="owner">
           <option value="">–</option>
           ${S.db.members.map((m) => `<option value="${m.user_id}" ${b.owner_id === m.user_id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}
         </select></label>
@@ -1151,16 +997,11 @@ function viewBucketEdit(id) {
           name: f.get("name").trim(),
           icon: f.get("icon").trim() || "🪣",
           kind: f.get("kind"),
-          owner_id: isOwn({ kind: f.get("kind") }) ? f.get("owner") || null : null,
+          owner_id: f.get("kind") === "personal" ? f.get("owner") || null : null,
           monthly_amount: monthly,
           cap_amount: cap,
           overflow_rank: f.get("overflow") ? Number(f.get("overflow")) : null,
         };
-        // En skuldhink har inga pengar och fylls aldrig på.
-        if (row.kind === "debt") Object.assign(row, { monthly_amount: 0, cap_amount: null, overflow_rank: null });
-        if (!isNew && (b.kind === "debt") !== (row.kind === "debt") && (balance || S.budget.buckets.get(id).debt)) {
-          throw new Error(b.kind === "debt" ? "Skulden måste vara betald innan hinken byter typ" : "Hinken måste vara tom innan den blir en skuld");
-        }
         if (isNew) {
           const [created] = await S.store.insert("buckets", [{ ...row, sort_order: b.sort_order }]);
           toast("Hinken skapad");
@@ -1173,8 +1014,7 @@ function viewBucketEdit(id) {
       }),
     archive: () =>
       run(async () => {
-        const debt = S.budget.buckets.get(id).debt;
-        if (!confirm(debt ? `Ta bort ${b.name}? Skulden på ${formatKr(debt)} syns inte längre.` : `Ta bort ${b.name}?`)) return;
+        if (!confirm(`Ta bort ${b.name}?`)) return;
         if (balance > 0) await S.store.insert("transfers", [{ from_bucket: id, to_bucket: null, amount: balance, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
         if (balance < 0) await S.store.insert("transfers", [{ from_bucket: null, to_bucket: id, amount: -balance, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
         await S.store.update("buckets", { id }, { archived: true });
@@ -1359,7 +1199,6 @@ function viewSetup() {
   const rows = [
     ...SUGGESTED.map(([icon, name, kind, amount]) => ({ icon, name, kind, amount, owner: "" })),
     ...S.db.members.map((m) => ({ icon: "👛", name: `${m.name}s pengar`, kind: "personal", amount: 1500, owner: m.user_id })),
-    ...S.db.members.map((m) => ({ icon: "🧾", name: "Skuld", kind: "debt", amount: 0, owner: m.user_id })),
   ];
   page({
     title: "Kom igång",
@@ -1484,7 +1323,6 @@ const routes = [
   [/^#\/hink\/([^/]+)$/, viewBucket],
   [/^#\/tx\/([^/]+)$/, viewTx],
   [/^#\/flytta$/, viewTransfer],
-  [/^#\/skuld\/([^/]+)\/(lana|betala)$/, viewDebtMove],
   [/^#\/quests$/, viewQuests],
   [/^#\/bibeln$/, viewBible],
   [/^#\/bibeln\/(\d+)$/, viewBibleBook],

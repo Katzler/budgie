@@ -114,7 +114,7 @@ async function createSupabaseStore() {
 
 // --- Demoläge ---------------------------------------------------------------
 
-const DEMO_KEY = "budgie-demo-v8";
+const DEMO_KEY = "budgie-demo-v9";
 
 function createDemoStore() {
   let db;

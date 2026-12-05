@@ -311,56 +311,6 @@ test("privata hinkar syns bara för ägaren", () => {
   eq(visibleTo(egna, "julia"), false);
   eq(visibleTo({ kind: "personal", owner_id: null }, "julia"), true, "utan ägare");
   eq(visibleTo({ kind: "spending", owner_id: null }, "julia"), true, "gemensam");
-  eq(visibleTo({ kind: "debt", owner_id: "jack" }, "julia"), false, "skuld");
-});
-
-test("skulden är lånen minus återbetalningarna, och pengarna flyttas som vanligt", () => {
-  const s = state({
-    buckets: [
-      { id: "mat", name: "Livsmedel" },
-      { id: "jack", name: "Jacks pengar", kind: "personal", owner_id: "u1" },
-      { id: "skuld", name: "Skuld", kind: "debt", owner_id: "u1" },
-    ],
-    allocations: [{ bucket_id: "mat", period_start: "2026-11-25", amount: 500000 }],
-    transfers: [
-      { from_bucket: null, to_bucket: "jack", amount: 300000, debt_bucket: "skuld", debt_kind: "loan", created_at: "2026-11-26T10:00:00Z" },
-      { from_bucket: "mat", to_bucket: "jack", amount: 50000, debt_bucket: "skuld", debt_kind: "loan", created_at: "2026-11-27T10:00:00Z" },
-      { from_bucket: "jack", to_bucket: null, amount: 100000, debt_bucket: "skuld", debt_kind: "repay", created_at: "2026-11-28T10:00:00Z" },
-      { from_bucket: "mat", to_bucket: "jack", amount: 20000, created_at: "2026-11-28T11:00:00Z" },
-    ],
-  });
-  const r = computeBudget(s);
-  const d = r.buckets.get("skuld");
-  eq([d.borrowed, d.repaid, d.debt, d.balance], [350000, 100000, 250000, 0], "skuld");
-  eq(r.buckets.get("jack").balance, 270000, "egna hinken");
-  eq(r.buckets.get("mat").balance, 430000, "gemensamma hinken");
-  eq(r.attFordela, 2000000 - 500000 - 300000 + 100000, "Att fördela");
-  eq(r.total, 2000000, "totalen ändras inte");
-});
-
-test("ett köp i skuldhinken betalas med Att fördela och blir ett lån", () => {
-  const s = state({
-    buckets: [
-      { id: "jack", name: "Jacks pengar", kind: "personal", owner_id: "u1" },
-      { id: "skuld", name: "Skuld", kind: "debt", owner_id: "u1" },
-    ],
-    transfers: [{ from_bucket: "jack", to_bucket: null, amount: 10000, debt_bucket: "skuld", debt_kind: "repay", created_at: "2026-11-28T10:00:00Z" }],
-    transactions: [
-      { date: "2026-11-26", kind: "expense", bucket_id: "skuld", amount: -60000 },
-      { date: "2026-11-27", kind: "expense", bucket_id: "skuld", amount: 5000 },
-    ],
-  });
-  const r = computeBudget(s);
-  const d = r.buckets.get("skuld");
-  eq([d.borrowed, d.repaid, d.debt, d.balance], [55000, 10000, 45000, 0], "skuld");
-  eq(r.attFordela, 2000000 - 60000 + 5000 + 10000, "Att fördela");
-  eq(r.uncategorizedCount, 0, "inte osorterat");
-  eq(r.total, 2000000 - 55000, "totalen följer kontot");
-});
-
-test("skuldhinkar fylls aldrig på automatiskt", () => {
-  const s = allocState({ buckets: [{ id: "skuld", kind: "debt", monthly_amount: 100000 }, { id: "mat", monthly_amount: 700000 }] });
-  eq(autoAllocate(s).added.map((a) => a.bucket_id).includes("skuld"), false);
 });
 
 // --- Belopp ------------------------------------------------------------
