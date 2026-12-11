@@ -235,6 +235,18 @@ main {
 .sort-body .chips { margin-top: 0; }
 .toggle.remember { font-size: 14px !important; color: var(--muted) !important; margin: 10px 4px 0; }
 .more { margin-top: 16px; }
+.link-card { display: flex; align-items: center; gap: 12px; }
+.link-card > .px:last-child { color: var(--muted); }
+.link-card .row-sub b { color: var(--accent); font-weight: 600; }
+.suggestion { padding: 0 16px 14px; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.suggestion .row { padding: 12px 0 0; }
+.suggestion .btn-row .btn { padding: 10px 12px; font-size: 14px; }
+.pill.up { background: color-mix(in srgb, var(--neg) 15%, transparent); color: var(--neg); }
+.pill.down { background: color-mix(in srgb, var(--pos) 15%, transparent); color: var(--pos); }
+.add-recurring > summary { display: flex; align-items: center; gap: 10px; color: var(--accent); font-weight: 500; cursor: pointer; list-style: none; }
+.add-recurring > summary::-webkit-details-marker { display: none; }
+.add-recurring[open] > summary { margin-bottom: 12px; }
+.empty .small { text-align: center; margin-top: 8px; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;

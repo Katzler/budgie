@@ -1,6 +1,6 @@
 // Service worker: tar emot push-notiser och cachar appens filer så att den
 // startar snabbt. Data hämtas alltid färskt från Supabase.
-const CACHE = "budgie-v5";
+const CACHE = "budgie-v6";
 const SHELL = [
   "./",
   "index.html",
@@ -14,6 +14,7 @@ const SHELL = [
   "js/bible.js",
   "supabase/functions/_shared/budget.js",
   "supabase/functions/_shared/categorize.js",
+  "supabase/functions/_shared/recurring.js",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/budgie.svg",

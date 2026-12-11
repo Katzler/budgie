@@ -13,6 +13,7 @@ import {
 import { classify, matchRule, suggestPattern, findMatchForBooked, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { runsOf, streakStatus, cooldownStatus, planClaim, dayLocked } from "../js/quests.js";
 import { BOOKS, TOTAL_CHAPTERS, TESTAMENTS, bibleProgress, chapterList, nextChapter } from "../js/bible.js";
+import { merchantKey, merchantName, nextDate, rollForward, findRecurring, recurringTotals } from "../supabase/functions/_shared/recurring.js";
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -494,4 +495,111 @@ test("efter Uppenbarelseboken börjar det om på det första olästa", () => {
 test("kapitel i följd skrivs ihop", () => {
   eq(chapterList([read(2, 25), read(2, 24), read(1, 3), read(2, 26), read(57, 1)]), "1 Mos 3, 2 Mos 24–26, Filem");
   eq(chapterList([read(2, 26), read(2, 27), read(2, 31), read(2, 32)]), "2 Mos 26–27, 31–32");
+});
+
+// --- Abonnemang ---------------------------------------------------------
+
+let txN = 0;
+const charge = (date, amount, description, extra = {}) => ({ id: `t${++txN}`, date, amount, description, kind: "expense", bucket_id: "rak", ...extra });
+const series = (description, dates, amount) => dates.map((d, i) => charge(d, Array.isArray(amount) ? amount[i] : amount, description));
+const ids = (items) => items.map((i) => `${i.id}:${i.status}`);
+
+test("säljarnamn utan prefix, datum och referenser", () => {
+  eq(merchantKey({ description: "PAYPAL *SPOTIFY P1A2B3" }), "spotify");
+  eq(merchantKey({ description: "AUTOGIRO BRF ESKILSTUNAN" }), "brf eskilstunan");
+  eq(merchantKey({ description: "K*NETFLIX.COM 12/11" }), "netflix.com");
+  eq(merchantKey({ description: "ICA MAXI LINDHAGEN 25/10" }), "ica maxi");
+  eq(merchantName("brf eskilstunan"), "Brf Eskilstunan");
+});
+
+test("nästa dragning samma dag i månaden, sista dagen i korta månader", () => {
+  eq(nextDate("2026-01-31", "monthly"), "2026-02-28");
+  eq(nextDate("2026-11-25", "monthly"), "2026-12-25");
+  eq(nextDate("2026-11-25", "quarterly"), "2027-02-25");
+  eq(nextDate("2026-02-10", "yearly"), "2027-02-10");
+  eq(nextDate("2026-12-29", "weekly"), "2027-01-05");
+  eq(rollForward("2026-01-15", "monthly", "2026-04-02"), "2026-04-15");
+});
+
+test("tre månadsdragningar blir ett förslag med nästa dragning", () => {
+  const txs = series("NETFLIX.COM", ["2026-09-04", "2026-10-04", "2026-11-04"], -12900);
+  const [n] = findRecurring(txs, [], "2026-11-20");
+  eq([n.id, n.status, n.name, n.interval, n.amount, n.nextDate, n.late, n.monthly, n.yearly], ["k:netflix.com", "suggested", "Netflix.com", "monthly", 12900, "2026-12-04", false, 12900, 154800]);
+  eq(n.charges.map((c) => c.date), ["2026-11-04", "2026-10-04", "2026-09-04"], "nyast först");
+});
+
+test("matinköp med olika belopp och mellanrum är inte abonnemang", () => {
+  const txs = series("ICA MAXI LINDHAGEN", ["2026-10-01", "2026-10-04", "2026-10-12", "2026-11-01", "2026-11-09"], [-64900, -23400, -81200, -12000, -55000]);
+  eq(findRecurring(txs, [], "2026-11-20"), []);
+});
+
+test("två dragningar räcker bara om beloppen är nästan lika", () => {
+  eq(findRecurring(series("SATS", ["2026-10-12", "2026-11-12"], -54900), [], "2026-11-20").length, 1);
+  eq(findRecurring(series("RESTAURANG TRANAN", ["2026-10-12", "2026-11-12"], [-54900, -61000]), [], "2026-11-20").length, 0);
+});
+
+test("prishöjning syns och abonnemanget finns kvar", () => {
+  const [n] = findRecurring(series("NETFLIX.COM", ["2026-09-04", "2026-10-04", "2026-11-04"], [-12900, -12900, -14900]), [], "2026-11-20");
+  eq([n.amount, n.priceChange], [14900, { from: 12900, to: 14900 }]);
+});
+
+test("räkningar som varierar varje månad ger ingen prisändring", () => {
+  const [n] = findRecurring(series("VATTENFALL AB", ["2026-08-28", "2026-09-28", "2026-10-28"], [-45900, -51200, -48800]), [], "2026-11-20");
+  eq([n.interval, n.priceChange], ["monthly", null]);
+});
+
+test("förslag som har slutat dras visas inte", () => {
+  eq(findRecurring(series("VIAPLAY", ["2026-07-10", "2026-08-10", "2026-09-10"], -44900), [], "2026-11-20"), []);
+});
+
+test("bekräftat abonnemang som har slutat dras markeras", () => {
+  const subs = [{ id: "v", pattern: "viaplay", name: "Viaplay", status: "confirmed", interval: "monthly" }];
+  const [v] = findRecurring(series("VIAPLAY", ["2026-07-10", "2026-08-10", "2026-09-10"], -44900), subs, "2026-11-20");
+  eq([v.id, v.status, v.name, v.late, v.lastDate], ["s:v", "confirmed", "Viaplay", true, "2026-09-10"]);
+});
+
+test("dolda föreslås inte igen", () => {
+  const subs = [{ id: "x", pattern: "sats", name: "Sats", status: "ignored" }];
+  eq(findRecurring(series("SATS", ["2026-10-12", "2026-11-12"], -54900), subs, "2026-11-20"), []);
+});
+
+test("bekräftat abonnemang känns igen på mönstret i texten", () => {
+  const subs = [{ id: "h", pattern: "hbo", name: "HBO Max", status: "confirmed", interval: "monthly" }];
+  const txs = [charge("2026-10-15", -10900, "HBO NORDIC AB"), charge("2026-11-15", -10900, "HBO NORDIC AB")];
+  const [h] = findRecurring(txs, subs, "2026-11-20");
+  eq([h.id, h.name, h.charges.length, h.nextDate], ["s:h", "HBO Max", 2, "2026-12-15"]);
+});
+
+test("årsavgift för hand utan dragningar använder datumet som skrevs in", () => {
+  const subs = [{ id: "f", pattern: "folksam", name: "Hemförsäkring", status: "confirmed", interval: "yearly", amount: 218400, next_date: "2026-03-01" }];
+  const [f] = findRecurring([], subs, "2026-11-20");
+  eq([f.nextDate, f.amount, f.monthly, f.yearly, f.charges.length], ["2027-03-01", 218400, 18200, 218400, 0]);
+});
+
+test("den andras privata abonnemang utan synliga dragningar visas inte", () => {
+  eq(findRecurring([], [{ id: "p", pattern: "storytel", name: "Storytel", status: "confirmed", interval: "monthly" }], "2026-11-20"), []);
+});
+
+test("två abonnemang hos samma säljare med olika belopp hålls isär", () => {
+  const txs = [
+    ...series("SPOTIFY", ["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"], -18900),
+    ...series("SPOTIFY", ["2026-08-20", "2026-09-20", "2026-10-20", "2026-11-20"], -11900),
+  ];
+  eq(ids(findRecurring(txs, [], "2026-11-21")), ["k:spotify|18900:suggested", "k:spotify|11900:suggested"]);
+});
+
+test("inkomster och återbetalningar räknas inte", () => {
+  const txs = series("LÖN ARBETSGIVAREN AB", ["2026-09-25", "2026-10-23", "2026-11-25"], 3480000);
+  eq(findRecurring(txs, [], "2026-11-26"), []);
+});
+
+test("summor per månad, år och närmaste 30 dagar", () => {
+  const txs = [
+    ...series("NETFLIX.COM", ["2026-09-04", "2026-10-04", "2026-11-04"], -12900),
+    ...series("WEEKLY BOX", ["2026-10-02", "2026-10-09", "2026-10-16", "2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"], -30000),
+  ];
+  const subs = [{ id: "f", pattern: "folksam", name: "Hemförsäkring", status: "confirmed", interval: "yearly", amount: 120000, next_date: "2027-03-01" }];
+  const items = findRecurring(txs, subs, "2026-11-20");
+  eq(items.map((i) => i.interval), ["weekly", "monthly", "yearly"]);
+  eq(recurringTotals(items, "2026-11-20"), { monthly: 130000 + 12900 + 10000, yearly: 1560000 + 154800 + 120000, upcoming: 12900 + 4 * 30000, count: 3 });
 });

@@ -100,6 +100,24 @@ export function demoSeed() {
     tx(inPeriod(0), -27450, "COOP KONSUM", "Livsmedel", { status: "pending" }),
   ];
 
+  // Abonnemang: några månaders historik (det före startdatumet räknas inte i budgeten).
+  const s1 = Math.min(1, sinceStart);
+  const recurring = [
+    ["NETFLIX.COM", [[64, -12900], [34, -12900], [4, -14900]]],
+    ["SPOTIFY", [[s1 + 61, -18900], [s1 + 30, -18900]]],
+    ["SATS SVERIGE AB", [[73, -54900], [42, -54900], [12, -54900]]],
+    ["AUTOGIRO TELIA SVERIGE", [[81, -39900], [50, -39900], [20, -39900]]],
+    ["VIAPLAY GROUP", [[110, -44900], [80, -44900], [50, -44900]]],
+  ];
+  for (const [description, charges] of recurring) {
+    for (const [ago, amount] of charges) transactions.push(tx(daysAgo(ago), amount, description, "Räkningar"));
+  }
+  const subscriptions = [
+    { id: id("s"), pattern: "spotify", name: "Spotify", status: "confirmed", interval: "monthly", amount: null, next_date: null },
+    { id: id("s"), pattern: "viaplay group", name: "Viaplay", status: "confirmed", interval: "monthly", amount: null, next_date: null },
+    { id: id("s"), pattern: "folksam", name: "Hemförsäkring Folksam", status: "confirmed", interval: "yearly", amount: 218400, next_date: daysAgo(-45) },
+  ];
+
   const rules = defaultRulesFor(buckets).map((r) => ({ id: id("r"), ...r }));
   rules.push({ id: id("r"), pattern: "brf eskilstunan", kind: "expense", bucket_id: B["Räkningar"] });
 
@@ -134,5 +152,6 @@ export function demoSeed() {
     quest_checks,
     quest_claims,
     bible_reads,
+    subscriptions,
   };
 }

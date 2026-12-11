@@ -6,9 +6,9 @@ import { computeBudget, todayInSweden } from "../supabase/functions/_shared/budg
 import { addDays, dayLocked, planClaim } from "./quests.js";
 import { bookById } from "./bible.js";
 
-const TABLES = ["members", "settings", "buckets", "allocations", "transfers", "transactions", "rules", "bank_connections", "quick_tokens", "quests", "quest_checks", "quest_claims", "bible_reads"];
+const TABLES = ["members", "settings", "buckets", "allocations", "transfers", "transactions", "rules", "bank_connections", "quick_tokens", "quests", "quest_checks", "quest_claims", "bible_reads", "subscriptions"];
 /** Tabeller från nya migrationer. Saknas de har migrationen inte körts än, och appen fungerar ändå. */
-const OPTIONAL = new Set(["bible_reads"]);
+const OPTIONAL = new Set(["bible_reads", "subscriptions"]);
 
 export async function createStore() {
   const demo = !config.SUPABASE_URL || new URLSearchParams(location.search).has("demo");
@@ -114,7 +114,7 @@ async function createSupabaseStore() {
 
 // --- Demoläge ---------------------------------------------------------------
 
-const DEMO_KEY = "budgie-demo-v9";
+const DEMO_KEY = "budgie-demo-v10";
 
 function createDemoStore() {
   let db;

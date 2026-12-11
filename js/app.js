@@ -18,6 +18,7 @@ import { matchRule, suggestPattern, defaultRulesFor } from "../supabase/function
 import { px, spriteFor, PIXEL_EMOJIS } from "./pixel.js";
 import { addDays, dayLocked, questStatus } from "./quests.js";
 import { BOOKS, TESTAMENTS, bibleProgress, bookById, chapterList, nextChapter } from "./bible.js";
+import { INTERVALS, findRecurring, recurringTotals } from "../supabase/functions/_shared/recurring.js";
 
 const app = document.getElementById("app");
 const S = { store: null, session: null, db: null, me: null, hidden: new Set(), budget: null, handlers: {} };
@@ -100,6 +101,7 @@ const myBibleReads = () => S.db.bible_reads.filter((r) => r.owner_id === S.me.us
 async function reload() {
   S.db = await S.store.loadAll();
   S.db.bible_reads ??= [];
+  S.db.subscriptions ??= [];
   S.db.transactions = activeTransactions(S.db.transactions, S.db.bank_connections);
   S.db.transactions.sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || "").localeCompare(a.created_at || ""));
   S.me = S.db.members.find((m) => m.user_id === S.session.user.id) ?? null;
@@ -161,7 +163,7 @@ function bucketIcon(emoji, scale = 2) {
 function page({ title, back, action = "", body, tabs = true }) {
   const hash = location.hash.split("?")[0] || "#/";
   const tab = (href, name, label, badge = 0) => {
-    const active = href === "#/" ? hash === "#/" || hash === "" : hash.startsWith(href) || (href === "#/quests" && hash.startsWith("#/bibeln"));
+    const active = href === "#/" ? hash === "#/" || hash === "" : hash.startsWith(href) || (href === "#/quests" && hash.startsWith("#/bibeln")) || (href === "#/transaktioner" && hash.startsWith("#/abonnemang"));
     return `<a href="${href}" class="tab${active ? " active" : ""}" aria-label="${label}">${icon(name)}<span>${label}</span>${badge ? `<b class="badge">${badge}</b>` : ""}</a>`;
   };
   const count = S.budget?.uncategorizedCount ?? 0;
@@ -392,9 +394,20 @@ function viewTransactions() {
   try {
     remember = localStorage.getItem("budgie-remember") !== "0";
   } catch {}
+  const recurring = recurringItems();
+  const rt = recurringTotals(recurring, today());
+  const suggestions = recurring.filter((i) => i.status === "suggested").length;
   page({
     title: "Transaktioner",
     body: `
+      <a class="card link-card" href="#/abonnemang">
+        ${px("bill", 2, "px art")}
+        <div class="row-main">
+          <div class="row-title">Abonnemang</div>
+          <div class="row-sub">${recurring.length ? `${krR(rt.monthly)}/mån · ${rt.count} st${suggestions ? ` · <b>${suggestions} ${suggestions === 1 ? "nytt förslag" : "nya förslag"}</b>` : ""}` : "Återkommande betalningar"}</div>
+        </div>
+        ${icon("next", 2)}
+      </a>
       ${
         unsorted.length
           ? `<h2 class="section">Att sortera <span class="muted">${unsorted.length} st · ${krR(unsorted.reduce((a, t) => a + t.amount, 0))}</span></h2>
@@ -561,6 +574,235 @@ function viewTx(id) {
         if (!confirm("Ta bort köpet?")) return;
         await S.store.remove("transactions", { id });
         await reloadAndGo(listHash);
+      }),
+  };
+}
+
+// --- Abonnemang -----------------------------------------------------------------
+
+/** Återkommande betalningar i de köp jag ser. Den andras privata hink räknas inte. */
+const recurringItems = () => findRecurring(S.db.transactions.filter(seenTx), S.db.subscriptions, today());
+const recurringHash = (item) => `#/abonnemang/${encodeURIComponent(item.id)}`;
+
+function dueLabel(item) {
+  if (item.late) return `Ingen dragning sedan ${shortDate(item.lastDate)}`;
+  const diff = daysBetween(today(), item.nextDate);
+  if (diff < 0) return `Väntas sedan ${shortDate(item.nextDate)}`;
+  if (diff === 0) return "Dras idag";
+  if (diff === 1) return "Dras imorgon";
+  if (diff < 14) return `Dras om ${diff} dagar`;
+  return `Dras ${shortDate(item.nextDate)}`;
+}
+
+const priceChangePill = (item) =>
+  item.priceChange ? ` <span class="pill ${item.priceChange.to > item.priceChange.from ? "up" : "down"}">${kr(item.priceChange.from)} → ${kr(item.priceChange.to)}</span>` : "";
+
+function recurringRow(item) {
+  const b = item.bucket_id ? bucketById(item.bucket_id) : null;
+  return `<a class="row" href="${recurringHash(item)}">
+    <span class="bucket-icon">${bucketIcon(b?.icon ?? "🔁")}</span>
+    <div class="row-main">
+      <div class="row-title">${esc(item.name)}</div>
+      <div class="row-sub">${dueLabel(item)} · ${INTERVALS[item.interval].label}${priceChangePill(item)}</div>
+    </div>
+    <div class="row-amount">${kr(-item.amount)}</div>
+  </a>`;
+}
+
+/** Sparar ett beslut om ett abonnemang. Säger tydligt till om migrationen inte är körd. */
+async function saveSubscription(row) {
+  try {
+    await S.store.upsert("subscriptions", [row], "pattern");
+  } catch (e) {
+    if (/subscriptions/.test(e.message) && /exist|schema cache/.test(e.message)) {
+      throw new Error("Kör supabase/migrations/010_subscriptions.sql i Supabase först");
+    }
+    throw e;
+  }
+}
+
+const recurringHandlers = (items) => ({
+  confirm: (el) =>
+    run(async () => {
+      const item = items.find((i) => i.id === el.dataset.id);
+      await saveSubscription({ pattern: item.pattern, name: item.name, status: "confirmed", interval: item.interval });
+      toast(`${item.name} sparat som abonnemang`);
+      await refresh();
+    }),
+  ignore: (el) =>
+    run(async () => {
+      const item = items.find((i) => i.id === el.dataset.id);
+      await saveSubscription({ pattern: item.pattern, name: item.name, status: "ignored", interval: null, amount: null, next_date: null });
+      toast(`${item.name} föreslås inte igen`);
+      await reloadAndGo("#/abonnemang");
+    }),
+});
+
+function suggestionCard(item) {
+  return `<div class="card suggestion">
+    <a class="row" href="${recurringHash(item)}">
+      <div class="row-main">
+        <div class="row-title">${esc(item.name)}</div>
+        <div class="row-sub">${item.charges.length} dragningar · ${INTERVALS[item.interval].label} · ${dueLabel(item).toLowerCase()}${priceChangePill(item)}</div>
+      </div>
+      <div class="row-amount">${kr(-item.amount)}</div>
+    </a>
+    <div class="btn-row">
+      <button class="btn" data-act="confirm" data-id="${esc(item.id)}">Stämmer</button>
+      <button class="btn" data-act="ignore" data-id="${esc(item.id)}">Inte återkommande</button>
+    </div>
+  </div>`;
+}
+
+const intervalOptions = (selected) =>
+  Object.entries(INTERVALS)
+    .map(([k, v]) => `<option value="${k}" ${k === selected ? "selected" : ""}>${capitalize(v.label)}</option>`)
+    .join("");
+
+function viewRecurring() {
+  const items = recurringItems();
+  const suggested = items.filter((i) => i.status === "suggested");
+  const confirmed = items.filter((i) => i.status === "confirmed" && !i.late);
+  const late = items.filter((i) => i.status === "confirmed" && i.late);
+  const totals = recurringTotals(items, today());
+  const horizon = addDays(today(), 30);
+  const soon = confirmed.filter((i) => i.nextDate <= horizon);
+  const later = confirmed.filter((i) => i.nextDate > horizon);
+  const list = (title, rows) => (rows.length ? `<h2 class="section">${title}</h2><div class="card list">${rows.map(recurringRow).join("")}</div>` : "");
+
+  page({
+    title: "Abonnemang",
+    back: "#/transaktioner",
+    body: `
+      ${
+        items.length
+          ? `<div class="card hero">
+              <div class="label">Per månad</div>
+              <div class="huge">${krR(totals.monthly)}</div>
+              <div class="stats">
+                <div><span>Per år</span>${krR(totals.yearly)}</div>
+                <div><span>Närmaste 30 dagar</span>${krR(totals.upcoming)}</div>
+                <div><span>Antal</span>${totals.count}</div>
+              </div>
+            </div>
+            ${suggested.length ? `<p class="muted small center">Förslagen nedan räknas med tills ni har svarat på dem.</p>` : ""}`
+          : `<div class="empty">${px("bill", 4, "px art")}<p>Inga återkommande betalningar hittade än.</p>
+              <p class="muted small">Appen letar efter köp hos samma säljare med jämna mellanrum. Månadsabonnemang dyker upp efter två eller tre dragningar.</p></div>`
+      }
+      ${
+        suggested.length
+          ? `<h2 class="section">Förslag <span class="muted">${suggested.length} st</span></h2>
+             <p class="muted small">Hittade i era köp. Stämmer det?</p>
+             ${suggested.map(suggestionCard).join("")}`
+          : ""
+      }
+      ${list("Närmaste 30 dagar", soon)}
+      ${list("Senare", later)}
+      ${late.length ? `<h2 class="section">Har det slutat?</h2><p class="muted small">De här har inte dragits när de brukar. Har ni sagt upp dem kan ni ta bort dem.</p><div class="card list">${late.map(recurringRow).join("")}</div>` : ""}
+      <details class="card add-recurring">
+        <summary>${icon("plus", 2)}Lägg till för hand</summary>
+        <form class="form" data-submit="add">
+          <label>Namn<input name="name" placeholder="T.ex. Bilförsäkring" required></label>
+          <div class="two-col">
+            <label>Belopp (kr)<input name="amount" inputmode="decimal" required></label>
+            <label>Hur ofta<select name="interval">${intervalOptions("yearly")}</select></label>
+          </div>
+          <label>Nästa dragning<input name="next" type="date" value="${horizon}" required></label>
+          <label>Text i banken (valfritt)<input name="pattern" placeholder="Samma som namnet"></label>
+          <p class="muted small">Bra för årsavgifter och sådant som inte har dragits än. När dragningen kommer känns den igen på texten.</p>
+          <button class="btn primary" type="submit">Lägg till</button>
+        </form>
+      </details>`,
+  });
+  S.handlers = {
+    ...recurringHandlers(items),
+    add: (f) =>
+      run(async () => {
+        const name = f.get("name").trim();
+        const amount = parseAmountToOre(f.get("amount"));
+        if (!name) throw new Error("Skriv ett namn");
+        if (!(amount > 0)) throw new Error("Ogiltigt belopp");
+        const pattern = (String(f.get("pattern") || "").trim() || name).toLowerCase().replace(/\s+/g, " ");
+        await saveSubscription({ pattern, name, status: "confirmed", interval: f.get("interval"), amount, next_date: f.get("next") || null });
+        toast(`${name} tillagt`);
+        await refresh();
+      }),
+  };
+}
+
+function viewRecurringItem(rawId) {
+  const id = decodeURIComponent(rawId);
+  const items = recurringItems();
+  const item = items.find((i) => i.id === id);
+  if (!item) {
+    location.hash = "#/abonnemang";
+    return;
+  }
+  const sub = item.subscription;
+  const b = item.bucket_id ? bucketById(item.bucket_id) : null;
+  // Inte en levande vy (formuläret ska inte ritas om medan man skriver), men köpen går tillbaka hit.
+  listHash = location.hash.split("?")[0];
+  page({
+    title: esc(item.name),
+    back: "#/abonnemang",
+    body: `
+      <div class="card hero ${item.late ? "neg" : ""}">
+        <div class="label">${capitalize(INTERVALS[item.interval].label)}</div>
+        <div class="huge">${kr(-item.amount)}</div>
+        <div class="muted small">${dueLabel(item)}${b ? ` · ${esc(b.name)}` : ""}${priceChangePill(item)}</div>
+        <div class="stats">
+          <div><span>Per månad</span>${krR(item.monthly)}</div>
+          <div><span>Per år</span>${krR(item.yearly)}</div>
+          <div><span>Dragningar</span>${item.charges.length}</div>
+        </div>
+      </div>
+      ${
+        item.status === "suggested"
+          ? `<p class="muted small center">Ett förslag som appen har hittat i era köp.</p>
+             <div class="btn-row">
+               <button class="btn" data-act="confirm" data-id="${esc(item.id)}">Stämmer</button>
+               <button class="btn" data-act="ignore" data-id="${esc(item.id)}">Inte återkommande</button>
+             </div>`
+          : `<h2 class="section">Ändra</h2>
+             <form class="card form" data-submit="save">
+               <label>Namn<input name="name" value="${esc(sub.name)}" required></label>
+               <label>Hur ofta<select name="interval">${intervalOptions(item.interval)}</select></label>
+               ${
+                 item.charges.length
+                   ? ""
+                   : `<label>Belopp (kr)<input name="amount" inputmode="decimal" value="${sub.amount ? sub.amount / 100 : ""}" required></label>
+                      <label>Nästa dragning<input name="next" type="date" value="${esc(item.nextDate || "")}" required></label>`
+               }
+               <p class="muted small">Känns igen på texten "${esc(sub.pattern)}" i banken.</p>
+               <button class="btn primary" type="submit">Spara</button>
+             </form>`
+      }
+      ${item.charges.length ? `<h2 class="section">Dragningar</h2><div class="card list">${item.charges.map((t) => txRow(t)).join("")}</div>` : ""}
+      ${sub ? `<button class="btn danger full" data-act="remove">${item.charges.length ? "Inte ett abonnemang längre" : "Ta bort"}</button>` : ""}`,
+  });
+  S.handlers = {
+    ...recurringHandlers(items),
+    save: (f) =>
+      run(async () => {
+        const patch = { name: f.get("name").trim(), interval: f.get("interval") };
+        if (!patch.name) throw new Error("Skriv ett namn");
+        if (!item.charges.length) {
+          patch.amount = parseAmountToOre(f.get("amount"));
+          if (!(patch.amount > 0)) throw new Error("Ogiltigt belopp");
+          patch.next_date = f.get("next") || null;
+        }
+        await S.store.update("subscriptions", { id: sub.id }, patch);
+        toast("Sparat");
+        await refresh();
+      }),
+    // Med dragningar skulle det annars dyka upp som förslag igen, så det döljs i stället.
+    remove: () =>
+      run(async () => {
+        if (!confirm(`Ta bort ${sub.name} från abonnemangen?`)) return;
+        if (item.charges.length) await S.store.update("subscriptions", { id: sub.id }, { status: "ignored" });
+        else await S.store.remove("subscriptions", { id: sub.id });
+        toast(`${sub.name} borttaget`);
+        await reloadAndGo("#/abonnemang");
       }),
   };
 }
@@ -1322,6 +1564,8 @@ const routes = [
   [/^#\/sortera$/, viewTransactions], // gamla länkar i push-notiser
   [/^#\/hink\/([^/]+)$/, viewBucket],
   [/^#\/tx\/([^/]+)$/, viewTx],
+  [/^#\/abonnemang$/, viewRecurring],
+  [/^#\/abonnemang\/([^/]+)$/, viewRecurringItem],
   [/^#\/flytta$/, viewTransfer],
   [/^#\/quests$/, viewQuests],
   [/^#\/bibeln$/, viewBible],
@@ -1333,7 +1577,7 @@ const routes = [
   [/^#\/installningar\/genvag$/, viewShortcut],
   [/^#\/kom-igang$/, viewSetup],
 ];
-const LIVE_VIEWS = [viewHome, viewTransactions, viewBucket, viewQuests, viewBible, viewBibleBook];
+const LIVE_VIEWS = [viewHome, viewTransactions, viewBucket, viewQuests, viewBible, viewBibleBook, viewRecurring];
 let currentView = null;
 /** Listan man senast tittade på, dit köpvyn går tillbaka. */
 let listHash = "#/";

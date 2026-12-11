@@ -10,6 +10,7 @@ En hinkbudget för er två. Lönen kommer in på ett gemensamt Swedbank-konto oc
 - **Apple Pay-genväg (valfri)** som ger besked direkt när ni betalar med telefonen.
 - **Quests**: uppdrag som ger pengar till den egna hinken, t.ex. att läsa varje dag eller gå 10 000 steg.
 - **Bibelläsning**: bocka i vilka kapitel i Bibeln du har läst och se hur långt du har kommit.
+- **Abonnemang**: appen hittar återkommande betalningar i köpen och visar vad de kostar per månad och år, när nästa dragning kommer, prishöjningar och sådant som har slutat dras. Ni bekräftar eller döljer förslagen och kan lägga till årsavgifter för hand. Finns under Transaktioner.
 
 Allt ryms i gratisnivåerna hos GitHub, Supabase och Enable Banking.
 
@@ -142,6 +143,8 @@ Lön och flyttar till och från sparkonton är *inkomster*: de påverkar Att fö
 
 **Bibelläsning:** ett quest med `bible = true` (migrationen markerar quests med 📖 eller "bibel" i namnet) får en rad med hur mycket av Bibeln som är läst, som leder till sidan Bibeln. Där finns framsteget för hela Bibeln och varje bok, och i en bok bockar man i kapitlen. Ett tryck på ett kapitel betyder läst idag och bockar också i dagens dag i questet. Håller man inne ett kapitel bockas allt fram till det i som läst tidigare, utan att påverka sviten. Kapitelindelningen följer Bibel 2000. Ändringarna sker i databasfunktionen `set_bible_read` (se [008_bible.sql](supabase/migrations/008_bible.sql)).
 
+**Abonnemang:** under Transaktioner → Abonnemang. Appen grupperar köpen per säljare (utan prefix som `AUTOGIRO`, `PAYPAL *` och `K*`, datum och referensnummer) och letar efter dragningar med jämna mellanrum: varje vecka, månad, kvartal eller år. Mellanrummen ska passa samma intervall och beloppen vara ungefär lika (±25 %, så att prishöjningar inte gör att abonnemanget försvinner). Två månadsdragningar räcker om beloppen är nästan exakt lika, annars krävs tre. Förslag som har slutat dras visas inte. Ett bekräftat abonnemang som slutar dras hamnar under *Har det slutat?*. Det ni bekräftar, döljer eller lägger till för hand sparas i tabellen `subscriptions` (se [010_subscriptions.sql](supabase/migrations/010_subscriptions.sql)). Utan migrationen visas förslagen ändå. Bara köp man själv ser räknas, så den andras privata hink syns inte här heller. Samlade dragningar som `APPLE.COM/BILL` går inte att dela upp i de abonnemang de består av.
+
 **Avstängda konton:** rader från ett bankkonto som är avstängt under Inställningar → Bankkoppling räknas inte med och visas inte. Slås kontot på igen kommer de tillbaka.
 
 ## Filer
@@ -155,6 +158,7 @@ index.html, css/, js/              Webbappen (ren HTML/JS, inget byggsteg)
 supabase/functions/_shared/        Kod som delas mellan app och server
   budget.js                        Lönemånad, saldon, fördelning, belopp
   categorize.js                    Regler och matchning
+  recurring.js                     Abonnemang och återkommande betalningar
 supabase/functions/api/            Bankkoppling, hämtning, testnotis
 supabase/functions/quick/          Apple Pay-genvägen
 supabase/migrations/               Tabeller och Row Level Security, i nummerordning
