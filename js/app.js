@@ -167,7 +167,8 @@ function page({ title, back, action = "", body, tabs = true }) {
     return `<a href="${href}" class="tab${active ? " active" : ""}" aria-label="${label}">${icon(name)}<span>${label}</span>${badge ? `<b class="badge">${badge}</b>` : ""}</a>`;
   };
   const count = S.budget?.uncategorizedCount ?? 0;
-  const ready = S.me && S.db?.quests ? questsOf(S.me.user_id).filter((q) => questState(q).amount > 0).length : 0;
+  // Bara streaks räknas: quests på hedersord (t.ex. 10 000 steg) vet appen inte om de är klara.
+  const ready = S.me && S.db?.quests ? questsOf(S.me.user_id).filter((q) => q.kind === "streak" && questState(q).amount > 0).length : 0;
   app.innerHTML = `
     ${S.store.demo ? '<div class="demo-banner">Demoläge – påhittad data. <a href="#/installningar">Mer info</a></div>' : ""}
     <header class="topbar">
@@ -871,8 +872,8 @@ function questCard(q) {
       <span class="quest-reward">${krR(q.reward_amount)}</span>
     </div>`;
   if (q.kind === "cooldown") {
-    return `<div class="card quest${s.ready ? " ready" : ""}">${head}
-      <button class="btn ${s.ready ? "primary" : ""} full" data-act="claim" data-id="${q.id}" ${s.ready ? "" : "disabled"}>Ta ${krR(q.reward_amount)}</button>
+    return `<div class="card quest">${head}
+      <button class="btn full" data-act="claim" data-id="${q.id}" ${s.ready ? "" : "disabled"}>Ta ${krR(q.reward_amount)}</button>
       ${s.ready ? "" : `<p class="muted small quest-note">Nya pengar kan tas om ${dayCount(s.daysLeft)} (${weekday(s.nextDay)} ${shortDate(s.nextDay)}).</p>`}
     </div>`;
   }
