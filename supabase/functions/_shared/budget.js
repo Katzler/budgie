@@ -337,6 +337,8 @@ export function formatKr(ore, { sign = false, decimals = "auto" } = {}) {
     minimumFractionDigits: showDecimals ? 2 : 0,
     maximumFractionDigits: showDecimals ? 2 : 0,
   }).format(Math.abs(kr));
-  const prefix = ore < 0 ? "−" : sign && ore > 0 ? "+" : "";
+  // Ett belopp som avrundas till noll visas som "0 kr", utan − eller +
+  const zero = !/[1-9]/.test(s);
+  const prefix = zero ? "" : ore < 0 ? "−" : sign && ore > 0 ? "+" : "";
   return `${prefix}${s} kr`;
 }

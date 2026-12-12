@@ -347,6 +347,9 @@ test("belopp tolkas till öre", () => {
 test("belopp formateras på svenska", () => {
   eq(formatKr(215800).replace(/\s/g, " "), "2 158 kr");
   eq(formatKr(-34250).replace(/\s/g, " "), "−342,50 kr");
+  eq(formatKr(-30, { decimals: "never" }), "0 kr");
+  eq(formatKr(30, { sign: true, decimals: "never" }), "0 kr");
+  eq(formatKr(-50, { decimals: "never" }), "−1 kr");
 });
 
 // --- Regler -------------------------------------------------------------

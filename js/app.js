@@ -31,6 +31,9 @@ const esc = (v) =>
 const kr = (ore, opts) => esc(formatKr(ore, opts));
 /** Hela kronor, för saldon och summor. */
 const krR = (ore, opts) => kr(ore, { decimals: "never", ...opts });
+/** Saldot visas avrundat till hela kronor, så bara det som blir minst −1 kr räknas som minus. */
+const below = (ore) => ore <= -50;
+const above = (ore) => ore >= 50;
 const today = () => todayInSweden();
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -365,10 +368,10 @@ function bucketTile(b) {
   const savings = b.kind === "savings";
   const spending = b.kind === "spending";
   const sub =
-    s.balance < 0
+    below(s.balance)
       ? `Över med ${krR(-s.balance)}`
       : spending
-        ? s.weekLeft < 0
+        ? below(s.weekLeft)
           ? `<b>${krR(-s.weekLeft)}</b> över denna vecka`
           : `<b>${krR(s.weekLeft)}</b> denna vecka`
         : savings && b.cap_amount
@@ -376,18 +379,18 @@ function bucketTile(b) {
           : savings
             ? `+${krR(b.monthly_amount)}/mån`
             : `av ${krR(s.periodTotal)}`;
-  const level = s.balance < 0 ? "neg" : spending ? "" : s.ratio < 0.2 && !savings ? "low" : savings ? "saving" : "";
+  const level = below(s.balance) ? "neg" : spending ? "" : s.ratio < 0.2 && !savings ? "low" : savings ? "saving" : "";
   return `<a class="tile ${level}" href="#/hink/${b.id}" data-id="${b.id}" draggable="false" aria-label="${esc(b.name)}, ${krR(s.balance)} kvar">
     <span class="tile-head"><span class="tile-icon">${bucketIcon(b.icon)}</span><span class="tile-name">${esc(b.name)}</span></span>
     <span class="tile-amount">${krR(s.balance)}</span>
-    <span class="tile-sub${spending ? ` week${s.weekLeft < 0 ? " over" : ""}` : ""}">${sub}</span>
+    <span class="tile-sub${spending ? ` week${below(s.weekLeft) ? " over" : ""}` : ""}">${sub}</span>
   </a>`;
 }
 
 /** Vad som är kvar att sätta in i en investeringshink, eller hur mycket mer än planerat som satts in. */
 function investLeft(balance, { short = false } = {}) {
-  if (balance > 0) return `${krR(balance)} ${short ? "kvar" : "kvar att sätta in"}`;
-  if (balance < 0) return `${krR(-balance)} mer än planerat`;
+  if (above(balance)) return `${krR(balance)} ${short ? "kvar" : "kvar att sätta in"}`;
+  if (below(balance)) return `${krR(-balance)} mer än planerat`;
   return "Allt insatt";
 }
 
@@ -528,7 +531,7 @@ function viewBucket(id) {
                 <div><span>Insatt</span>${krR(-s.spentPeriod)}</div>
               </div>
             </div>`
-          : `<div class="card hero ${s.balance < 0 ? "neg" : ""}">
+          : `<div class="card hero ${below(s.balance) ? "neg" : ""}">
               <div class="label">Kvar</div>
               <div class="huge">${krR(s.balance)}</div>
               <div class="stats">
