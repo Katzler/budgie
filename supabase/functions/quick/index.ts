@@ -5,7 +5,7 @@
 // POST { token, action: "buckets" }          → { names: [...] }
 import { HttpError, handle, json } from "../_shared/http.ts";
 import { check, loadState, serviceClient } from "../_shared/db.ts";
-import { computeBudget, formatKr, parseAmountToOre, todayInSweden, visibleTo } from "../_shared/budget.js";
+import { computeBudget, formatKr, investedThisYear, parseAmountToOre, todayInSweden, visibleTo } from "../_shared/budget.js";
 import { classify } from "../_shared/categorize.js";
 import { sendPush } from "../_shared/push.ts";
 
@@ -47,7 +47,9 @@ Deno.serve(
     const remaining = shown ? budget.buckets.get(bucket.id)?.balance ?? 0 : null;
     const kr = (ore: number) => formatKr(ore, { decimals: "never" });
     const text = shown
-      ? `${bucket.icon} ${bucket.name}: ${kr(remaining!)} kvar`
+      ? bucket.invest
+        ? `${bucket.icon} ${bucket.name}: ${kr(investedThisYear(budget.buckets.get(bucket.id)))} investerat i år`
+        : `${bucket.icon} ${bucket.name}: ${kr(remaining!)} kvar`
       : bucket
         ? `✓ ${formatKr(amount)} sorterat`
         : cls.kind === "income"

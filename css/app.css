@@ -191,6 +191,8 @@ main {
 .tile-sub.week.over, .tile-sub.week.over b { color: var(--low); }
 .tile.neg .tile-amount, .tile.neg .tile-sub, .tile.neg .tile-sub b { color: var(--neg); }
 .tile.low .tile-amount { color: var(--low); }
+.tile.invest .tile-amount { color: var(--pos); }
+.tile.invest .tile-sub { white-space: normal; line-height: 1.35; }
 .cols-3 .tile { min-height: 90px; padding: 8px 9px 10px; }
 .cols-3 .tile-head { flex-direction: column; align-items: flex-start; gap: 4px; }
 .cols-3 .tile-name { max-width: 100%; font-size: 13px; }
@@ -215,6 +217,7 @@ main {
 .hero .label { color: var(--muted); font-size: 14px; }
 .huge { font-size: 38px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; margin: 2px 0 4px; }
 .hero.neg .huge { color: var(--neg); }
+.hero.invest .huge { color: var(--pos); }
 .hero .row-title { white-space: normal; }
 .stats { display: flex; justify-content: space-around; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .stats div { display: flex; flex-direction: column; font-weight: 600; font-size: 15px; }

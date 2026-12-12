@@ -198,6 +198,7 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
   const period = periodFor(today, startDay);
   const week = weekFor(today, period);
   const startDate = settings.start_date;
+  const yearStart = `${today.slice(0, 4)}-01-01`;
 
   /** @type {Map<string, any>} */
   const byId = new Map();
@@ -212,6 +213,7 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
       spent: 0,
       spentPeriod: 0,
       spentWeek: 0,
+      spentYear: 0,
       balance: 0,
       periodTotal: 0,
       ratio: 0,
@@ -265,6 +267,7 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
     s.spent += t.amount;
     if (t.date >= period.start) s.spentPeriod += t.amount;
     if (t.date >= week.start) s.spentWeek += t.amount;
+    if (t.date >= yearStart) s.spentYear += t.amount;
   }
 
   let bucketSum = 0;
@@ -290,6 +293,15 @@ export function computeBudget({ settings, buckets, allocations, transfers, trans
     uncategorizedCount,
     total: bucketSum + attFordela + uncategorized,
   };
+}
+
+/**
+ * Hur mycket som satts in i en investeringshink (t.ex. Lysa) i år. Insättningar
+ * är negativa transaktioner, uttag positiva. Saldot räknas som vanligt, men en
+ * investeringshink visas aldrig som överdragen: mer än planerat är fortfarande sparat.
+ */
+export function investedThisYear(stats) {
+  return -(stats?.spentYear ?? 0);
 }
 
 /** Saldo för en enskild hink, används i notiser. */

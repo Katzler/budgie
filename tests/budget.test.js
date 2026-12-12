@@ -9,6 +9,7 @@ import {
   parseAmountToOre,
   formatKr,
   visibleTo,
+  investedThisYear,
 } from "../supabase/functions/_shared/budget.js";
 import { classify, matchRule, suggestPattern, findMatchForBooked, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { runsOf, streakStatus, cooldownStatus, planClaim, dayLocked } from "../js/quests.js";
@@ -210,6 +211,23 @@ test("överdrag dras av nästa månad", () => {
   eq(b.balance, 50000, "saldo");
   eq(b.spentPeriod, -20000);
   eq(b.periodTotal, 70000, "tillgängligt i perioden = 1000 − 300 i överdrag");
+});
+
+test("investerat i år räknar insättningar sedan nyår, minus uttag", () => {
+  const s = state({
+    settings: { start_date: "2026-01-01", start_balance: 0, period_start_day: 25 },
+    today: "2027-01-10",
+    buckets: [{ id: "lysa", name: "Lysa", invest: true }],
+    allocations: [{ bucket_id: "lysa", period_start: "2026-12-23", amount: 200000 }],
+    transactions: [
+      { date: "2026-12-28", amount: -200000, kind: "expense", bucket_id: "lysa" },
+      { date: "2027-01-02", amount: -300000, kind: "expense", bucket_id: "lysa" },
+      { date: "2027-01-05", amount: 50000, kind: "expense", bucket_id: "lysa" },
+    ],
+  });
+  const b = computeBudget(s).buckets.get("lysa");
+  eq(investedThisYear(b), 250000, "bara 2027: 3000 − 500 kr");
+  eq(b.balance, -250000, "saldot räknas som vanligt");
 });
 
 test("veckan beskärs till lönemånaden", () => {

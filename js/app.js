@@ -10,6 +10,7 @@ import {
   todayInSweden,
   visibleTo,
   formatKr,
+  investedThisYear,
   parseAmountToOre,
   periodFor,
   parseISODate,
@@ -199,7 +200,7 @@ function bucketChips(selectedId, { includeIncome = true, selectedIncome = false 
   </div>`;
 }
 
-function txRow(t, { showBucket = true } = {}) {
+function txRow(t, { showBucket = true, invest = false } = {}) {
   const b = t.bucket_id ? bucketById(t.bucket_id) : null;
   const where = t.kind === "income" ? "Att fördela" : b ? b.name : '<span class="warn">Osorterad</span>';
   const badge =
@@ -209,7 +210,11 @@ function txRow(t, { showBucket = true } = {}) {
       <div class="row-title">${esc(t.description)}</div>
       <div class="row-sub">${relDate(t.date)}${showBucket ? ` · ${t.kind === "income" || b ? esc(where) : where}` : ""} ${badge}</div>
     </div>
-    <div class="row-amount ${t.amount > 0 ? "pos" : ""}">${kr(t.amount, { sign: true })}</div>
+    ${
+      invest // En insättning till en investering är pengar som placerats, inte ett köp.
+        ? `<div class="row-amount ${t.amount < 0 ? "pos" : ""}">${kr(-t.amount, { sign: true })}</div>`
+        : `<div class="row-amount ${t.amount > 0 ? "pos" : ""}">${kr(t.amount, { sign: true })}</div>`
+    }
   </a>`;
 }
 
@@ -356,6 +361,7 @@ function viewHome() {
 
 function bucketTile(b) {
   const s = S.budget.buckets.get(b.id);
+  if (b.invest) return investTile(b, s);
   const savings = b.kind === "savings";
   const spending = b.kind === "spending";
   const sub =
@@ -375,6 +381,23 @@ function bucketTile(b) {
     <span class="tile-head"><span class="tile-icon">${bucketIcon(b.icon)}</span><span class="tile-name">${esc(b.name)}</span></span>
     <span class="tile-amount">${krR(s.balance)}</span>
     <span class="tile-sub${spending ? ` week${s.weekLeft < 0 ? " over" : ""}` : ""}">${sub}</span>
+  </a>`;
+}
+
+/** Vad som är kvar att sätta in i en investeringshink, eller hur mycket mer än planerat som satts in. */
+function investLeft(balance, { short = false } = {}) {
+  if (balance > 0) return `${krR(balance)} ${short ? "kvar" : "kvar att sätta in"}`;
+  if (balance < 0) return `${krR(-balance)} mer än planerat`;
+  return "Allt insatt";
+}
+
+/** Investeringshinkar (t.ex. Lysa) visar vad som investerats i år och blir aldrig röda. */
+function investTile(b, s) {
+  const invested = investedThisYear(s);
+  return `<a class="tile invest" href="#/hink/${b.id}" data-id="${b.id}" draggable="false" aria-label="${esc(b.name)}, ${krR(invested)} investerat i år">
+    <span class="tile-head"><span class="tile-icon">${bucketIcon(b.icon)}</span><span class="tile-name">${esc(b.name)}</span></span>
+    <span class="tile-amount">${krR(invested)}</span>
+    <span class="tile-sub">i år · ${investLeft(s.balance, { short: true })}</span>
   </a>`;
 }
 
@@ -493,15 +516,28 @@ function viewBucket(id) {
     title: `${bucketIcon(b.icon)}${esc(b.name)}`,
     back: "#/",
     body: `
-      <div class="card hero ${s.balance < 0 ? "neg" : ""}">
-        <div class="label">Kvar</div>
-        <div class="huge">${krR(s.balance)}</div>
-        <div class="stats">
-          <div><span>Påfyllt</span>${krR(s.allocatedPeriod)}</div>
-          <div><span>Flyttat</span>${krR(s.transferPeriod, { sign: true })}</div>
-          <div><span>Använt</span>${krR(-s.spentPeriod)}</div>
-        </div>
-      </div>
+      ${
+        b.invest
+          ? `<div class="card hero invest">
+              <div class="label">Investerat i år</div>
+              <div class="huge">${krR(investedThisYear(s))}</div>
+              <div class="muted small">${investLeft(s.balance)}</div>
+              <div class="stats">
+                <div><span>Påfyllt</span>${krR(s.allocatedPeriod)}</div>
+                <div><span>Flyttat</span>${krR(s.transferPeriod, { sign: true })}</div>
+                <div><span>Insatt</span>${krR(-s.spentPeriod)}</div>
+              </div>
+            </div>`
+          : `<div class="card hero ${s.balance < 0 ? "neg" : ""}">
+              <div class="label">Kvar</div>
+              <div class="huge">${krR(s.balance)}</div>
+              <div class="stats">
+                <div><span>Påfyllt</span>${krR(s.allocatedPeriod)}</div>
+                <div><span>Flyttat</span>${krR(s.transferPeriod, { sign: true })}</div>
+                <div><span>Använt</span>${krR(-s.spentPeriod)}</div>
+              </div>
+            </div>`
+      }
       <div class="btn-row">
         <a class="btn" href="#/flytta?from=${id}">Flytta härifrån</a>
         <a class="btn" href="#/flytta?to=${id}">Fyll på</a>
@@ -514,10 +550,11 @@ function viewBucket(id) {
               .slice(0, 6)
               .map(([key, list]) => {
                 const sum = list.reduce((a, t) => a + t.amount, 0);
-                return `<h2 class="section">${monthLabel(key)} <span class="muted">${kr(sum)}</span></h2><div class="card list">${list.map((t) => txRow(t, { showBucket: false })).join("")}</div>`;
+                const head = b.invest ? kr(-sum, { sign: true }) : kr(sum);
+                return `<h2 class="section">${monthLabel(key)} <span class="muted">${head}</span></h2><div class="card list">${list.map((t) => txRow(t, { showBucket: false, invest: b.invest })).join("")}</div>`;
               })
               .join("")
-          : `<div class="empty">${bucketIcon(b.icon, 4)}<p>Inga köp i den här hinken än.</p></div>`
+          : `<div class="empty">${bucketIcon(b.icon, 4)}<p>${b.invest ? "Inga insättningar i den här hinken än." : "Inga köp i den här hinken än."}</p></div>`
       }`,
   });
   S.handlers = {};
@@ -1209,6 +1246,8 @@ function viewBucketEdit(id) {
           <option value="savings" ${b.kind === "savings" ? "selected" : ""}>Sparande och räkningar – t.ex. Resa, Räkningar</option>
           <option value="personal" ${b.kind === "personal" ? "selected" : ""}>Privat – egna pengar</option>
         </select></label>
+        <label class="toggle"><input type="checkbox" name="invest" ${b.invest ? "checked" : ""}> Investering, t.ex. Lysa</label>
+        <p class="muted small">Insättningar räknas som investerade, inte som köp. Hinken visar vad som satts in i år och blir inte röd om ni sätter in mer än planerat.</p>
         <label>Ägare (för privata hinkar)<select name="owner">
           <option value="">–</option>
           ${S.db.members.map((m) => `<option value="${m.user_id}" ${b.owner_id === m.user_id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}
@@ -1245,6 +1284,9 @@ function viewBucketEdit(id) {
           cap_amount: cap,
           overflow_rank: f.get("overflow") ? Number(f.get("overflow")) : null,
         };
+        // Skicka bara med invest när kolumnen finns (011_invest.sql) eller när den slås på.
+        const invest = f.get("invest") === "on";
+        if (invest || "invest" in b) row.invest = invest;
         if (isNew) {
           const [created] = await S.store.insert("buckets", [{ ...row, sort_order: b.sort_order }]);
           toast("Hinken skapad");
