@@ -379,7 +379,7 @@ function bucketTile(b) {
           : savings
             ? `+${krR(b.monthly_amount)}/mån`
             : `av ${krR(s.periodTotal)}`;
-  const level = below(s.balance) ? "neg" : spending ? "" : s.ratio < 0.2 && !savings ? "low" : savings ? "saving" : "";
+  const level = below(s.balance) ? "neg" : spending || !above(s.balance) ? "" : s.ratio < 0.2 && !savings ? "low" : savings ? "saving" : "";
   return `<a class="tile ${level}" href="#/hink/${b.id}" data-id="${b.id}" draggable="false" aria-label="${esc(b.name)}, ${krR(s.balance)} kvar">
     <span class="tile-head"><span class="tile-icon">${bucketIcon(b.icon)}</span><span class="tile-name">${esc(b.name)}</span></span>
     <span class="tile-amount">${krR(s.balance)}</span>
