@@ -10,6 +10,7 @@ import {
   formatKr,
   visibleTo,
   investedThisYear,
+  archiveAmount,
 } from "../supabase/functions/_shared/budget.js";
 import { classify, matchRule, suggestPattern, findMatchForBooked, defaultRulesFor } from "../supabase/functions/_shared/categorize.js";
 import { runsOf, streakStatus, cooldownStatus, planClaim, dayLocked } from "../js/quests.js";
@@ -292,6 +293,28 @@ test("flytt mellan hinkar och från Att fördela", () => {
   eq(r.buckets.get("lyx").balance, 70000);
   eq(r.buckets.get("mat").balance, 40000);
   eq(r.attFordela, 2000000 - 100000 - 10000);
+});
+
+test("borttagen hink: köpen blir osorterade och inga pengar blir kvar i hinken", () => {
+  // Lysa fick 6 000 kr men 11 600 kr sattes in, så saldot är −5 600 kr.
+  const before = state({
+    allocations: [{ bucket_id: "lyx", period_start: "2026-11-25", amount: 600000 }],
+    transactions: [{ date: "2026-11-26", amount: -1160000, kind: "expense", bucket_id: "lyx" }],
+  });
+  const r0 = computeBudget(before);
+  eq(r0.buckets.get("lyx").balance, -560000);
+  const back = archiveAmount(r0.buckets.get("lyx"));
+  eq(back, 600000, "påfyllningen går tillbaka, inte saldot");
+  const after = state({
+    allocations: before.allocations,
+    transfers: [{ from_bucket: "lyx", to_bucket: null, amount: back, created_at: "2026-11-27T10:00:00Z" }],
+    transactions: [{ date: "2026-11-26", amount: -1160000, kind: "expense", bucket_id: null }],
+  });
+  const r1 = computeBudget(after);
+  eq(r1.buckets.get("lyx").balance, 0, "den borttagna hinken är tom");
+  eq(r1.attFordela, r0.attFordela + 600000);
+  eq(r1.uncategorized, -1160000);
+  eq(r1.total, r0.total, "kontrollsumman ändras inte");
 });
 
 test("Att fördela: startsaldo + inkomster − påfyllningar", () => {

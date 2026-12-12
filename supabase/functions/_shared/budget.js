@@ -304,6 +304,17 @@ export function investedThisYear(stats) {
   return -(stats?.spentYear ?? 0);
 }
 
+/**
+ * Det som ska tillbaka till Att fördela när en hink tas bort. Köpen i hinken blir
+ * osorterade, så det är påfyllningarna och flyttarna som ska tillbaka, inte saldot
+ * efter köpen. Annars blir köpen kvar i den borttagna hinken som pengar som inte syns.
+ * Positivt = från hinken till Att fördela, negativt = från Att fördela till hinken.
+ */
+export function archiveAmount(stats) {
+  if (!stats) return 0;
+  return stats.allocated + stats.transferIn - stats.transferOut;
+}
+
 /** Saldo för en enskild hink, används i notiser. */
 export function bucketBalance(state, bucketId) {
   return computeBudget(state).buckets.get(bucketId)?.balance ?? 0;

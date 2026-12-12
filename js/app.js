@@ -11,6 +11,7 @@ import {
   visibleTo,
   formatKr,
   investedThisYear,
+  archiveAmount,
   parseAmountToOre,
   periodFor,
   parseISODate,
@@ -1228,7 +1229,8 @@ function viewBucketEdit(id) {
   const isNew = id === "ny";
   const b = isNew ? { name: "", icon: "🪣", kind: "spending", owner_id: null, monthly_amount: 0, cap_amount: null, overflow_rank: null, sort_order: Math.max(-1, ...S.db.buckets.map((x) => x.sort_order)) + 1 } : bucketById(id);
   if (!b) return viewSettings();
-  const balance = isNew ? 0 : S.budget.buckets.get(id).balance;
+  // Det som går tillbaka till Att fördela om hinken tas bort.
+  const back = isNew ? 0 : archiveAmount(S.budget.buckets.get(id));
   page({
     title: isNew ? "Ny hink" : "Ändra hink",
     back: isNew || hiddenBucket(id) ? "#/installningar" : `#/hink/${id}`,
@@ -1261,7 +1263,7 @@ function viewBucketEdit(id) {
         <p class="muted small">Taket är det mesta hinken får innehålla. Överskottet är det som blir kvar av lönen när alla hinkar fått sitt månadsbelopp.</p>
         <button class="btn primary" type="submit">Spara</button>
       </form>
-      ${isNew ? "" : `<button class="btn danger full" data-act="archive">Ta bort hinken</button><p class="muted small center">${balance && !hiddenBucket(id) ? `Saldot (${kr(balance)}) flyttas till Att fördela.` : ""} Gamla köp blir osorterade.</p>`}`,
+      ${isNew ? "" : `<button class="btn danger full" data-act="archive">Ta bort hinken</button><p class="muted small center">${back && !hiddenBucket(id) ? (back > 0 ? `${kr(back)} går tillbaka till Att fördela.` : `${kr(-back)} tas från Att fördela.`) : ""} Gamla köp blir osorterade och behöver sorteras till en annan hink.</p>`}`,
   });
   S.handlers = {
     pickIcon: (el) => {
@@ -1300,8 +1302,9 @@ function viewBucketEdit(id) {
     archive: () =>
       run(async () => {
         if (!confirm(`Ta bort ${b.name}?`)) return;
-        if (balance > 0) await S.store.insert("transfers", [{ from_bucket: id, to_bucket: null, amount: balance, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
-        if (balance < 0) await S.store.insert("transfers", [{ from_bucket: null, to_bucket: id, amount: -balance, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
+        // Köpen blir osorterade nedan, så bara påfyllningar och flyttar går tillbaka till Att fördela.
+        if (back > 0) await S.store.insert("transfers", [{ from_bucket: id, to_bucket: null, amount: back, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
+        if (back < 0) await S.store.insert("transfers", [{ from_bucket: null, to_bucket: id, amount: -back, note: `${b.name} borttagen`, created_by: S.me.user_id }]);
         await S.store.update("buckets", { id }, { archived: true });
         await S.store.updateMany(
           "transactions",
